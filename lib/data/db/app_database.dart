@@ -152,6 +152,12 @@ class AppDatabase {
       metaFuture,
     ]);
 
+    // Phase 3 TODO (silent data loss): Hive's crash recovery can drop an
+    // incomplete trailing frame *without* making openBox throw, so the
+    // corruption path above never runs. At startup compare the opened
+    // contacts/settings with `emergency_snapshot.json` and restore from the
+    // snapshot when Hive has fewer records than the snapshot. See
+    // docs/IMPLEMENTATION_NOTES.md ("Phase 3 requirement").
     final ids = IdGenerator();
     final db = AppDatabase._(
       directory: dir,

@@ -2,13 +2,17 @@
 
 ## Status
 
-**Phase 1 — Local foundation: complete.** Work stopped here as requested; no
-repositories, cloud, auth, sync or UI wiring were implemented.
+**Phase 1 — Local foundation: complete.**
+**Phase 2 — Local repositories: complete.** Work stopped here as requested; no
+cloud, auth, sync, native, sensor, GPS, SMS, AI or UI wiring was implemented.
 
 Verified on 2026-11-29 with Flutter 3.44.8 / Dart 3.12.2:
 
-- `flutter analyze` → **No issues found!**
-- `flutter test` → **21/21 tests passed** (20 data tests + 1 existing widget test).
+- Phase 1: `flutter analyze` → **No issues found!**;
+  `flutter test` → **21/21 tests passed** (20 data tests + 1 widget test).
+- Phase 2 (after adding repositories): `flutter analyze` → **No issues found!**;
+  `flutter test` → **42/42 tests passed** (20 Phase 1 data tests + 21 new
+  repository tests + 1 existing widget test). No existing test was modified.
 
 ## What Phase 1 contains
 
@@ -113,7 +117,7 @@ sync keys `ownerUserId`, `lastPushAtMs` (table → int), `lastPullCursor`
 because adapters are registered manually (see below); it is kept because it is a
 normal build_runner output.
 
-## Tests
+## Phase 1 tests
 
 `test/data/phase1_test.dart` (20 tests):
 
@@ -137,7 +141,7 @@ flutter analyze
 flutter test
 ```
 
-## Deviations from the docs / prompt
+## Phase 1 deviations from the docs / prompt
 
 1. **`hive_ce_flutter` is not used.** Version 2.6.0 ships a `hook/build.dart`
    that compiles a native `crc32.c` code asset on Windows via
@@ -177,15 +181,174 @@ flutter test
 8. **`meta` was removed from direct dependencies** after `@internal` was
    dropped; `hive_ce` already depends on it transitively.
 
-## Not implemented in this phase (by design)
+## Not implemented in Phase 1 (by design)
 
 Repositories and streams, native snapshot writer/outbox ingestor, cleanup,
 migration runner, log ring buffer, auth, Supabase, sync/restore, UI wiring, and
 all sensor/GPS/SMS/AI/native code. No benchmark exists yet (Phase 4).
 
-## Manual / environment checks
+## Phase 1 manual / environment checks
 
 Nothing in Phase 1 requires a device, Supabase project or RLS check. The only
 environment-specific item is the `hive_ce_flutter` native-assets issue above.
 Re-run `flutter analyze` and `flutter test` on the target machine; if that
 machine has MSVC, adding `hive_ce_flutter` later is safe.
+
+---
+
+## Phase 2 — Local repositories
+
+Phase 2 adds the repository layer only. The public entry point is
+`package:risk_drive/data/data.dart`; `AppDatabase` and every `Box` getter stay
+internal. No cloud/auth/sync/native/sensor/GPS/SMS/AI code and no UI wiring was
+added.
+
+### Files added
+
+| File | Responsibility |
+|---|---|
+| `lib/data/util/result.dart` | `Result<T>`, `ResultError`, `ResultErrorCode` for validation failures |
+| `lib/data/repositories/contracts.dart` | `GpsFix`, `DetectionResult`, `HistorySummary` input/output contracts |
+| `lib/data/repositories/settings_repository.dart` | singleton settings, synchronous `current`, defaults, clamping |
+| `lib/data/repositories/contacts_repository.dart` | add/update/remove/reorder, E.164 uniqueness, priorities, soft delete |
+| `lib/data/repositories/trip_repository.dart` | start/checkpoint/end, active-trip meta, recent stream, history summary |
+| `lib/data/repositories/accident_repository.dart` | state machine, compare-and-set transitions, cooldown merge, location update |
+| `lib/data/repositories/alert_repository.dart` | deterministic alert creation, send claim, status transitions, retry/backoff, due queue, summary |
+| `lib/data/repositories/local_data.dart` | opens Hive, owns all repositories, closes/flushes/clears |
+| `lib/data/data.dart` | public barrel; does **not** export `db/app_database.dart` |
+| `test/data/repositories_test.dart` | 21 Phase 2 tests |
+
+### Public API
+
+- `LocalData.open({String? directory, bool openDeferred = true})` opens the
+  critical boxes, optionally the trips/log boxes, and calls
+  `SettingsRepository.ensureDefaults()`.
+- `LocalData` exposes `settings`, `contacts`, `trips`, `accidents`, `alerts`,
+  `openDeferredBoxes()`, `flush()`, `close()`, `clearAllData()`,
+  `recoveredBoxNames` and `hadRecovery`.
+- Every repository serializes writes through one `SerialQueue`, refreshes
+  `updatedAt` on every write, and hides `deletedAt != null` from reads.
+- `ContactsRepository.activeOrdered()` and `SettingsRepository.current` remain
+  synchronous and in-memory for the emergency path.
+
+### Behaviour details
+
+**Settings.** `current` falls back to defaults if the singleton is missing.
+`update` clamps `countdownSec` to 5–30 and both thresholds to 0.0–1.0.
+
+**Contacts.** Phones are normalized to E.164 and must be unique among
+non-deleted contacts. Names are trimmed and limited to 60 characters. Active
+contacts are capped at 5. Priorities are kept unique 1..N across all non-deleted
+contacts; `reorder` applies the provided ids first and then the remaining
+contacts in their existing order. `remove` is a soft delete followed by
+renumbering. `update` never changes priority.
+
+**Trips.** `checkpoint(distanceM:)` treats the value as distance since the
+previous checkpoint and adds it to the trip total; `maxSpeedMps` keeps the
+maximum. `end` preserves `interrupted` and clears the active-trip meta key.
+`summary()` counts non-deleted trips and crash-like accidents.
+
+**Accidents.** A near miss is stored as `loggedOnly` and never alerts. Crash/SOS
+starts at `detected`; `markCountdownStarted`, `cancel` and `markAlertTriggered`
+are compare-and-set and return `false` when another caller already moved the
+record. `markAlertTriggered` wins exactly once even under concurrency. A second
+crash-like detection on the same non-null `tripId` within 60 s merges into the
+open accident and increments `repeatCount`; detections without a `tripId` are
+never merged. `updateLocation` fills/refreshes the GPS snapshot.
+
+**Alerts.** `createForAccident` creates only SMS/initial alerts, one per active
+contact, using deterministic keys, in one `putAll`; existing keys are skipped,
+so a second call creates nothing. `claimForSending` is a compare-and-set with
+exactly one winner and abandons alerts that are older than 60 minutes or have no
+retries left. `markFailed` is accepted only from `sending`, increments
+`retryCount`, and schedules `nextRetryAt` with the alert backoff; exhaustion
+sets `abandoned`. `markSent` records `sentToCarrier`, `markDelivered` records a
+delivery report, and `cancelPendingFor` cancels queued/sending/failed alerts.
+`due(now)` returns queued alerts plus failed alerts whose backoff elapsed.
+`refreshAlertSummary` (also called after every alert write) maps alerts to
+`none`/`pending`/`partial`/`sent`/`failed` on the accident. There is still no
+`pendingAlertsBox`.
+
+### Tests and results
+
+`test/data/repositories_test.dart` (21 tests) covers:
+
+- settings defaults, clamping and `updatedAt`;
+- contact normalization, duplicate rejection, invalid name/phone, max 5 active,
+  reorder 1..N, soft delete/renumber and update;
+- trip start/checkpoint/end, active-trip meta and history summary;
+- near-miss `loggedOnly`, countdown/trigger CAS (20 concurrent trigger calls →
+  exactly one `true`), cancel rules, 60 s cooldown merge and location update;
+- alert determinism/idempotency, 20 concurrent claims → exactly one winner,
+  sent/delivered transitions, retry scheduling and `due()`, max-retry
+  abandonment, `cancelPendingFor`, summary transitions and `watchForAccident`;
+- `LocalData` opening every repository and creating default settings.
+
+Commands run from the repository root (Flutter is installed at
+`H:\Coding\SDKs\flutter_windows_3.44.8-stable\flutter\bin\flutter.bat` on this
+machine):
+
+```powershell
+flutter analyze
+flutter test
+```
+
+Results:
+
+- `flutter analyze` → **No issues found!**
+- `flutter test` → **42/42 tests passed** (20 Phase 1 data tests + 21 Phase 2
+  repository tests + 1 existing widget test).
+
+No existing test was changed in Phase 2. `test/data/phase1_test.dart` and
+`test/widget_test.dart` are untouched by this phase.
+
+### Phase 2 decisions / deviations
+
+1. **Concrete repository classes, not abstract interfaces.** `docs/04` shows the
+   API as abstract classes. The Phase 2 classes are concrete but expose the same
+   methods (plus a few read helpers). No abstract layer was added, so there is
+   only one implementation to keep in sync.
+2. **`Result<T>` is local to `lib/data/util/result.dart`.** Repositories return
+   failures for user input errors; programming errors (unknown id in a write)
+   still throw. `Result<void>.ok()` represents a successful void write.
+3. **`LocalData.open` opens deferred boxes by default.** Trips are part of the
+   Phase 2 public API, so the default is usable. Phase 3's app bootstrap can
+   pass `openDeferred: false` and call `openDeferredBoxes()` after the first
+   frame to follow the performance rule in `docs/01 §13`.
+4. **Contact priorities span all non-deleted contacts**, including inactive
+   ones, so reactivating a contact cannot collide with another priority.
+5. **`reorder` appends ids that were not listed**, in their existing priority
+   order, and rewrites unique priorities 1..N.
+6. **`checkpoint(distanceM:)` is incremental** (distance since the previous
+   checkpoint), matching how the GPS layer should report it.
+7. **Cooldown requires a non-null `tripId`.** Without a trip there is no safe
+   way to know two impacts belong to the same event, so they stay separate.
+8. **Alert summary for a cancelled accident is `none`** when every alert was
+   cancelled; `failed` is reserved for abandoned delivery. `partial` means at
+   least one success and at least one non-success.
+9. **`markFailed` only accepts `sending`** to prevent a duplicated failure
+   callback from inflating `retryCount`. `claimForSending` abandons stale alerts
+   instead of sending them after the 60-minute limit.
+10. **`AlertRepository` accepts an optional `Backoff`** for deterministic tests;
+    production uses `Backoff.alerts`.
+11. **No cascade-delete API was added in Phase 2.** `docs/01` describes
+    accident → alerts cascade, but the Phase 2 contract has no accident delete
+    method. It remains Phase 3/cleanup work.
+
+## Phase 3 requirement (recorded now, not implemented)
+
+Hive's crash recovery can silently drop an incomplete trailing frame **without
+making `openBox` throw**. The Phase 1 corruption path only rebuilds
+settings/contacts when opening a box fails, so it cannot see this case.
+
+Phase 3 must therefore reconcile at startup:
+
+1. Read `emergency_snapshot.json` from the app support directory.
+2. Compare the snapshot's active contacts and settings with Hive.
+3. If Hive has fewer contacts than the snapshot (or the settings record is
+   missing/older in a way that indicates loss), restore the missing
+   contacts/settings from the snapshot before the emergency path runs.
+4. Keep the existing corrupt-box quarantine/restore path as the second layer.
+
+This note is also recorded as a TODO comment in `AppDatabase.init()` next to the
+corruption handling.
