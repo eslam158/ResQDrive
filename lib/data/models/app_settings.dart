@@ -1,0 +1,129 @@
+import 'package:hive_ce/hive_ce.dart';
+
+import '../enums/enums.dart';
+import '../util/time.dart';
+
+part 'app_settings.g.dart';
+
+const Object _unset = Object();
+
+/// Singleton app settings (typeId 1, key `app_settings`).
+///
+/// Field indices are fixed by docs/03_DATA_MODELS.md. Never reorder or reuse
+/// an index; append new fields with the next free index.
+@HiveType(typeId: 1)
+class AppSettings {
+  AppSettings({
+    this.countdownSec = 10,
+    this.soundEnabled = true,
+    this.vibrationEnabled = true,
+    this.automaticMonitoring = false,
+    this.alertPolicy = AlertPolicy.countdownAlways,
+    this.detectionThreshold = 0.70,
+    this.immediateAlertThreshold = 0.90,
+    this.gpsFreshFixTimeoutSec = 5,
+    this.maxRetries = 8,
+    this.sendCancellationUpdate = true,
+    this.userDisplayName,
+    this.isDarkMode = true,
+    this.languageCode = 'ar',
+    this.debugLogging = false,
+    this.onboardingCompleted = false,
+    int? updatedAt,
+  }) : updatedAt = updatedAt ?? nowMs();
+
+  @HiveField(0)
+  final int countdownSec;
+
+  @HiveField(1)
+  final bool soundEnabled;
+
+  @HiveField(2)
+  final bool vibrationEnabled;
+
+  @HiveField(3)
+  final bool automaticMonitoring;
+
+  @HiveField(4)
+  final AlertPolicy alertPolicy;
+
+  @HiveField(5)
+  final double detectionThreshold;
+
+  @HiveField(6)
+  final double immediateAlertThreshold;
+
+  @HiveField(7)
+  final int gpsFreshFixTimeoutSec;
+
+  @HiveField(8)
+  final int maxRetries;
+
+  @HiveField(9)
+  final bool sendCancellationUpdate;
+
+  @HiveField(10)
+  final String? userDisplayName;
+
+  @HiveField(11)
+  final bool isDarkMode;
+
+  @HiveField(12)
+  final String languageCode;
+
+  @HiveField(13)
+  final bool debugLogging;
+
+  @HiveField(14)
+  final bool onboardingCompleted;
+
+  /// Sync field. Set by the repository on every write.
+  @HiveField(15)
+  final int updatedAt;
+
+  /// Countdown is clamped to the product range 5–30 seconds.
+  int get safeCountdownSec => countdownSec.clamp(5, 30);
+
+  AppSettings copyWith({
+    int? countdownSec,
+    bool? soundEnabled,
+    bool? vibrationEnabled,
+    bool? automaticMonitoring,
+    AlertPolicy? alertPolicy,
+    double? detectionThreshold,
+    double? immediateAlertThreshold,
+    int? gpsFreshFixTimeoutSec,
+    int? maxRetries,
+    bool? sendCancellationUpdate,
+    Object? userDisplayName = _unset,
+    bool? isDarkMode,
+    String? languageCode,
+    bool? debugLogging,
+    bool? onboardingCompleted,
+    int? updatedAt,
+  }) =>
+      AppSettings(
+        countdownSec: countdownSec ?? this.countdownSec,
+        soundEnabled: soundEnabled ?? this.soundEnabled,
+        vibrationEnabled: vibrationEnabled ?? this.vibrationEnabled,
+        automaticMonitoring: automaticMonitoring ?? this.automaticMonitoring,
+        alertPolicy: alertPolicy ?? this.alertPolicy,
+        detectionThreshold: detectionThreshold ?? this.detectionThreshold,
+        immediateAlertThreshold:
+            immediateAlertThreshold ?? this.immediateAlertThreshold,
+        gpsFreshFixTimeoutSec:
+            gpsFreshFixTimeoutSec ?? this.gpsFreshFixTimeoutSec,
+        maxRetries: maxRetries ?? this.maxRetries,
+        sendCancellationUpdate:
+            sendCancellationUpdate ?? this.sendCancellationUpdate,
+        userDisplayName: identical(userDisplayName, _unset)
+            ? this.userDisplayName
+            : userDisplayName as String?,
+        isDarkMode: isDarkMode ?? this.isDarkMode,
+        languageCode: languageCode ?? this.languageCode,
+        debugLogging: debugLogging ?? this.debugLogging,
+        onboardingCompleted: onboardingCompleted ?? this.onboardingCompleted,
+        updatedAt: updatedAt ?? this.updatedAt,
+      );
+}
+

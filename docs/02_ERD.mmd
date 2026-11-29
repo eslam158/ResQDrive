@@ -1,0 +1,126 @@
+erDiagram
+    USER_ACCOUNT ||--o{ EMERGENCY_CONTACT : "owns (cloud: user_id)"
+    USER_ACCOUNT ||--o{ TRIP : "owns (cloud: user_id)"
+    USER_ACCOUNT ||--o{ ACCIDENT : "owns (cloud: user_id)"
+    USER_ACCOUNT ||--|| APP_SETTINGS : "owns (cloud: user_id)"
+    TRIP ||--o{ ACCIDENT : "has 0..N"
+    ACCIDENT ||--o{ EMERGENCY_ALERT : "creates 1 per contact/channel/kind"
+    EMERGENCY_CONTACT ||--o{ EMERGENCY_ALERT : "receives (name+phone copied as snapshot)"
+
+    USER_ACCOUNT {
+        uuid id PK "Supabase Auth (auth.users)"
+        string email
+        string displayName
+    }
+    TRIP {
+        string id PK "UUIDv7"
+        int startedAt "epoch ms UTC"
+        int endedAt "nullable"
+        double startLat
+        double startLng
+        double endLat
+        double endLng
+        double lastLat "checkpoint"
+        double lastLng "checkpoint"
+        int lastCheckpointAt
+        double distanceM
+        double maxSpeedMps
+        int accidentCount "denormalized"
+        enum status "active|completed|interrupted"
+        int updatedAt "sync"
+        int deletedAt "sync tombstone"
+    }
+    ACCIDENT {
+        string id PK "UUIDv7"
+        string tripId FK "nullable"
+        int detectedAt
+        enum eventClass "nearMiss|crash|manualSos|unknown"
+        double confidence "0..1"
+        enum severity "unknown|minor|moderate|severe"
+        string modelName
+        string modelVersion
+        enum detectionSource
+        double peakAccelG
+        double lat
+        double lng
+        double locationAccuracyM
+        int locationTimestamp
+        enum locationSource "fresh|lastKnown|none"
+        double speedMps
+        enum status "loggedOnly|detected|countdown|cancelled|alertTriggered|resolved|expired"
+        enum triggerReason
+        int countdownSec "snapshot of setting"
+        int countdownStartedAt
+        int cancelledAt
+        int alertTriggeredAt
+        int resolvedAt
+        enum alertSummary "none|pending|partial|sent|failed"
+        int repeatCount
+        string referenceCode
+        int updatedAt "sync"
+        int deletedAt "sync tombstone"
+    }
+    EMERGENCY_CONTACT {
+        string id PK "UUIDv4"
+        string name
+        string phoneE164 "normalized, unique"
+        string phoneDisplay
+        int priority "1 = first"
+        bool isActive
+        string relationship "optional"
+        int createdAt
+        int updatedAt "sync"
+        int deletedAt "sync tombstone"
+    }
+    EMERGENCY_ALERT {
+        string id PK "deterministic idempotency key"
+        string accidentId FK
+        string contactId "FK, may be deleted later"
+        string contactNameSnapshot
+        string phoneSnapshot
+        enum channel "sms|call|internet"
+        enum kind "initial|cancellation|update"
+        string message
+        enum status "queued|sending|sentToCarrier|delivered|failed|cancelled|abandoned"
+        int retryCount
+        int nextRetryAt "nullable"
+        int createdAt
+        int lastAttemptAt
+        int sentAt
+        int deliveredAt
+        string errorCode
+        string errorMessage
+        int updatedAt "sync"
+        int deletedAt "sync tombstone"
+    }
+    APP_SETTINGS {
+        string key PK "app_settings"
+        int countdownSec "default 10"
+        bool soundEnabled
+        bool vibrationEnabled
+        bool automaticMonitoring
+        enum alertPolicy
+        double detectionThreshold
+        double immediateAlertThreshold
+        int gpsFreshFixTimeoutSec
+        int maxRetries
+        bool sendCancellationUpdate
+        string userDisplayName
+        bool isDarkMode
+        string languageCode "ar|en"
+        bool debugLogging "not synced"
+        int updatedAt "sync"
+    }
+    META {
+        string key PK
+        int schemaVersion
+        string installId
+        string activeTripId
+        int lastCleanupAt
+        bool cleanShutdown
+        int nativeOutboxCursor
+        string ownerUserId "cloud account on this phone"
+        map lastPushAtMs "per table"
+        map lastPullCursor "per table"
+        int lastSyncOkAt
+    }
