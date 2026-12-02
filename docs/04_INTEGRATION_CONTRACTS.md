@@ -72,7 +72,7 @@ Only `nearMiss`/`crash` are stored. Please confirm: units of acceleration, input
 - Countdown runs in the emergency layer; DB only records transitions.
 
 ## 6. Native snapshot — `emergency_snapshot.json` (written by Dart, read by Kotlin)
-Location: app private `filesDir`. Written to `.tmp` then atomically renamed. Rewritten after any change to contacts or relevant settings.
+Location: app private `filesDir`. Written to `.tmp` then atomically renamed. Dart rewrites it immediately after every contacts/settings write (add/update/remove/reorder and settings update). The rewrite is fire-and-forget: the write path never waits for the file, and failures are logged.
 ```json
 { "version": 1, "writtenAt": 1767000000000,
   "settings": { "countdownSec": 10, "alertPolicy": 1, "immediateAlertThreshold": 0.9,
@@ -90,7 +90,15 @@ One JSON object per line, append-only, each with a unique `eventId` so ingestion
 {"eventId":"…","type":"alert_sent","at":…,"accidentId":"…","contactId":"…","kind":"initial"}
 {"eventId":"…","type":"alert_failed","at":…,"accidentId":"…","contactId":"…","kind":"initial","code":"NO_SERVICE"}
 ```
-Dart ingests lines after `nativeOutboxCursor`, applies them through the repositories (idempotent thanks to deterministic keys + `eventId`), then advances the cursor and truncates the file.
+**Write contract (Kotlin):** for every event, open the file in **append mode**, write exactly one complete line ending in `\n`, and **close the file**. Never keep it open across events and never write a partial line; the rename hand-off below treats the file as one consistent batch.
+
+**Consume contract (Dart):**
+1. If `native_outbox.processing` exists from a previous crash, apply and delete it first.
+2. Atomically rename `native_outbox.jsonl` → `native_outbox.processing`.
+3. Read the renamed batch, apply every line through the repositories, then delete it.
+4. Repeat on the next pass.
+
+There is no byte cursor and no truncation. Replays are harmless because accident ids and alert keys are deterministic and every repository transition is a compare-and-set.
 
 ## 8. Cloud: Auth + Sync interfaces (Supabase)
 ```dart

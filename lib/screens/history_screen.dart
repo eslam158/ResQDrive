@@ -2,6 +2,13 @@
 
 extension _HistoryScreenExtension on _MainScreenState {
   Widget historyScreen() {
+    final local = widget.localData;
+    // History boxes open after the first frame; until then show zeros rather
+    // than touching a closed Hive box.
+    final summary = local != null && local.historyReady
+        ? local.trips.summary()
+        : null;
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -24,7 +31,7 @@ extension _HistoryScreenExtension on _MainScreenState {
                 child: _historySummaryCard(
                   icon: Icons.directions_car_rounded,
                   title: tr('الرحلات', 'Trips'),
-                  value: '0',
+                  value: '${summary?.tripCount ?? 0}',
                   color: _MainScreenState.green,
                 ),
               ),
@@ -33,7 +40,7 @@ extension _HistoryScreenExtension on _MainScreenState {
                 child: _historySummaryCard(
                   icon: Icons.warning_amber_rounded,
                   title: tr('الحوادث', 'Accidents'),
-                  value: '0',
+                  value: '${summary?.accidentCount ?? 0}',
                   color: _MainScreenState.orange,
                 ),
               ),

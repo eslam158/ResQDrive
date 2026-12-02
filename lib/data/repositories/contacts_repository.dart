@@ -10,14 +10,54 @@ import '../util/phone_normalizer.dart';
 import '../util/result.dart';
 import '../util/time.dart';
 
-/// Owns emergency contacts (docs/04 §1).
+/// Public contacts contract (docs/04 §1).
 ///
-/// Rules enforced here: E.164 uniqueness, 1–60 character names, priorities
-/// 1..N, at most five active contacts, and soft delete (`deletedAt`). Reads hide
-/// tombstones. `activeOrdered()` is synchronous and in-memory for the emergency
-/// path.
-class ContactsRepository {
-  ContactsRepository(this._db) : _queue = SerialQueue();
+/// Rules enforced by the implementation: E.164 uniqueness, 1–60 character
+/// names, priorities 1..N, at most five active contacts, and soft delete
+/// (`deletedAt`). Reads hide tombstones. `activeOrdered()` is synchronous and
+/// in-memory for the emergency path.
+abstract interface class ContactsRepository {
+  factory ContactsRepository(AppDatabase db, {void Function()? onChanged}) =
+      HiveContactsRepository;
+
+  static const int maxActiveContacts = 5;
+  static const int maxNameLength = 60;
+
+  /// Active, non-deleted contacts sorted by priority (1 = first).
+  List<EmergencyContact> activeOrdered();
+
+  /// Every non-deleted contact, sorted by priority.
+  List<EmergencyContact> all();
+
+  /// A non-deleted contact, or `null`.
+  EmergencyContact? byId(String id);
+
+  /// Emits the current list immediately, then after every write.
+  Stream<List<EmergencyContact>> watchAll();
+
+  /// Adds a contact after normalizing [rawPhone].
+  Future<Result<EmergencyContact>> add(
+    String name,
+    String rawPhone, {
+    String? relationship,
+  });
+
+  /// Updates editable fields. Priority changes only through [reorder].
+  Future<Result<void>> update(EmergencyContact contact);
+
+  /// Soft-deletes a contact and renumbers the remaining priorities.
+  Future<void> remove(String id);
+
+  /// Applies [idsInPriorityOrder] first, then the remaining contacts in their
+  /// existing order, and writes unique priorities 1..N.
+  Future<void> reorder(List<String> idsInPriorityOrder);
+}
+
+/// Hive-backed [ContactsRepository].
+class HiveContactsRepository implements ContactsRepository {
+  HiveContactsRepository(this._db, {void Function()? onChanged})
+      : _queue = SerialQueue(),
+        _onChanged = onChanged;
 
   static const int maxActiveContacts = 5;
   static const int maxNameLength = 60;
@@ -25,9 +65,15 @@ class ContactsRepository {
   final AppDatabase _db;
   final SerialQueue _queue;
 
+  /// Called after every persisted write (add/update/remove/reorder) so the
+  /// caller can refresh the native snapshot (docs/04 §6). It must never block
+  /// or throw into the write path.
+  final void Function()? _onChanged;
+
   Box<EmergencyContact> get _box => _db.contactsBox;
 
   /// Active, non-deleted contacts sorted by priority (1 = first).
+  @override
   List<EmergencyContact> activeOrdered() {
     final contacts = _liveContacts().where((c) => c.isActive).toList()
       ..sort(_byPriority);
@@ -35,12 +81,14 @@ class ContactsRepository {
   }
 
   /// Every non-deleted contact, sorted by priority.
+  @override
   List<EmergencyContact> all() {
     final contacts = _liveContacts()..sort(_byPriority);
     return List<EmergencyContact>.unmodifiable(contacts);
   }
 
   /// A non-deleted contact, or `null`.
+  @override
   EmergencyContact? byId(String id) {
     final contact = _box.get(id);
     if (contact == null || contact.isDeleted) return null;
@@ -48,6 +96,7 @@ class ContactsRepository {
   }
 
   /// Emits the current list immediately, then after every write.
+  @override
   Stream<List<EmergencyContact>> watchAll() async* {
     yield all();
     await for (final _ in _box.watch()) {
@@ -56,6 +105,7 @@ class ContactsRepository {
   }
 
   /// Adds a contact after normalizing [rawPhone].
+  @override
   Future<Result<EmergencyContact>> add(
     String name,
     String rawPhone, {
@@ -109,11 +159,13 @@ class ContactsRepository {
         updatedAt: now,
       );
       await _box.put(contact.id, contact);
+      _onChanged?.call();
       return Result<EmergencyContact>.success(contact);
     });
   }
 
   /// Updates editable fields. Priority changes only through [reorder].
+  @override
   Future<Result<void>> update(EmergencyContact contact) {
     return _queue.run(() async {
       final existing = _box.get(contact.id);
@@ -170,11 +222,13 @@ class ContactsRepository {
           updatedAt: nowMs(),
         ),
       );
+      _onChanged?.call();
       return Result<void>.ok();
     });
   }
 
   /// Soft-deletes a contact and renumbers the remaining priorities.
+  @override
   Future<void> remove(String id) {
     return _queue.run(() async {
       final existing = _box.get(id);
@@ -185,11 +239,13 @@ class ContactsRepository {
         existing.copyWith(deletedAt: now, updatedAt: now),
       );
       await _renumber(now);
+      _onChanged?.call();
     });
   }
 
   /// Applies [idsInPriorityOrder] first, then the remaining contacts in their
   /// existing order, and writes unique priorities 1..N.
+  @override
   Future<void> reorder(List<String> idsInPriorityOrder) {
     return _queue.run(() async {
       final seen = <String>{};
@@ -219,7 +275,10 @@ class ContactsRepository {
               contact.copyWith(priority: priority, updatedAt: now);
         }
       }
-      if (updates.isNotEmpty) await _box.putAll(updates);
+      if (updates.isNotEmpty) {
+        await _box.putAll(updates);
+        _onChanged?.call();
+      }
     });
   }
 

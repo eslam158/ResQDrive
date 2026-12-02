@@ -282,7 +282,7 @@ void main() {
         );
       });
 
-      test('cooldown merges repeat impacts on the same trip only', () async {
+      test('cooldown merges same-trip and null-trip repeat impacts', () async {
         final trip = await trips.start();
         final first = await accidents.recordDetected(
           crashDetection(),
@@ -306,7 +306,9 @@ void main() {
 
         final noTrip1 = await accidents.recordDetected(crashDetection());
         final noTrip2 = await accidents.recordDetected(crashDetection());
-        expect(noTrip2.id, isNot(noTrip1.id));
+        expect(noTrip2.id, noTrip1.id);
+        expect(noTrip2.repeatCount, 1);
+        expect(accidents.all().length, 3);
       });
 
       test('updateLocation stores a fresher fix', () async {

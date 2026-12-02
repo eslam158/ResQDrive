@@ -10,6 +10,18 @@ enum ResultErrorCode {
   notFound,
   invalidState,
   invalidInput,
+
+  // Cloud auth (Phase 6). Messages stay generic and never include tokens,
+  // e-mail addresses, phone numbers or coordinates.
+  authOffline,
+  authInvalidCredentials,
+  authEmailInUse,
+  authWeakPassword,
+  authEmailNotConfirmed,
+  authUnauthorized,
+  authConfiguration,
+  authUnsyncedData,
+  authUnknown,
 }
 
 /// A validation failure returned by a repository.

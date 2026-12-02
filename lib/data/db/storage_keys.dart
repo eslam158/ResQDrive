@@ -11,4 +11,8 @@ class NativeFiles {
 
   static const String emergencySnapshot = 'emergency_snapshot.json';
   static const String nativeOutbox = 'native_outbox.jsonl';
+
+  /// Temporary name used while Dart consumes the outbox. Native never writes
+  /// here; the atomic rename in `NativeOutboxIngestor` hands the file over.
+  static const String nativeOutboxProcessing = 'native_outbox.processing';
 }

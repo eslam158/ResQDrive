@@ -7,15 +7,18 @@ import 'package:path_provider/path_provider.dart';
 
 import '../enums/enums.dart';
 import '../models/models.dart';
+import '../services/migration_runner.dart';
 import '../util/ids.dart';
 import 'box_names.dart';
 import 'corruption.dart';
 import 'meta_store.dart';
+import 'snapshot_reconciler.dart';
 import 'storage_keys.dart';
 
 /// Compacts a box once more than ~20 deleted entries have accumulated
 /// (docs/01 §13). `deletedEntries` is the number of deleted frames.
-bool _compactWhenDeleted(int entries, int deletedEntries) => deletedEntries > 20;
+bool _compactWhenDeleted(int entries, int deletedEntries) =>
+    deletedEntries > 20;
 
 /// Owns Hive: initialization, adapter registration, corruption recovery and
 /// typed box access for repositories.
@@ -50,6 +53,12 @@ class AppDatabase {
   /// Every box that had to be recreated during this start, for the log/UI.
   final List<CorruptionReport> recoveredBoxes;
 
+  /// What the startup snapshot reconciliation changed (Phase 3 safety net).
+  SnapshotReconcileResult snapshotReconcile = const SnapshotReconcileResult();
+
+  /// The result of the schema migration run performed during [init].
+  MigrationResult? migrationResult;
+
   final Box<AppSettings> _settingsBox;
   final Box<EmergencyContact> _contactsBox;
   final Box<Accident> _accidentsBox;
@@ -81,6 +90,13 @@ class AppDatabase {
     return box;
   }
 
+  /// Null until [openDeferredBoxes] succeeds; recovery/cleanup use this so they
+  /// can run without crashing when history is unavailable.
+  Box<Trip>? get tripsBoxOrNull => _tripsBox;
+
+  /// True once the deferred (history/log) boxes are open.
+  bool get deferredBoxesOpen => _tripsBox != null;
+
   LazyBox<LogEntry>? get logBox => _logBox;
 
   LazyBox<DebugWindow>? get debugWindowsBox => _debugWindowsBox;
@@ -100,8 +116,7 @@ class AppDatabase {
     bool openDeferred = false,
     void Function(CorruptionReport report)? onCorruption,
   }) async {
-    final dir =
-        directory ?? (await getApplicationSupportDirectory()).path;
+    final dir = directory ?? (await getApplicationSupportDirectory()).path;
     // `hive_ce_flutter`'s initFlutter() is not used: version 2.6.0 builds a
     // native zlib code asset on Windows, which needs MSVC. `Hive.init` is the
     // same initialisation minus the optional Flutter Color/TimeOfDay adapters
@@ -152,12 +167,6 @@ class AppDatabase {
       metaFuture,
     ]);
 
-    // Phase 3 TODO (silent data loss): Hive's crash recovery can drop an
-    // incomplete trailing frame *without* making openBox throw, so the
-    // corruption path above never runs. At startup compare the opened
-    // contacts/settings with `emergency_snapshot.json` and restore from the
-    // snapshot when Hive has fewer records than the snapshot. See
-    // docs/IMPLEMENTATION_NOTES.md ("Phase 3 requirement").
     final ids = IdGenerator();
     final db = AppDatabase._(
       directory: dir,
@@ -171,9 +180,20 @@ class AppDatabase {
     );
 
     await db.meta.ensureInstallId(ids);
-    if (db.meta.schemaVersion == 0) {
-      await db.meta.setSchemaVersion(currentSchemaVersion);
-    }
+
+    // Schema migration runs before any repository reads the boxes. It backs up
+    // the .hive files first and keeps the backup if a step fails (docs/01 §14).
+    db.migrationResult = await MigrationRunner(db).run();
+
+    // Phase 3 safety net for Hive's *silent* crash recovery: a dropped trailing
+    // frame does not make openBox throw, so the corruption path above never
+    // runs. Restore missing settings/contacts from the native snapshot before
+    // the emergency path can read them.
+    db.snapshotReconcile = await SnapshotReconciler(dir).reconcile(
+      settingsBox: db._settingsBox,
+      contactsBox: db._contactsBox,
+    );
+
     // If the previous process died, this stays false until close().
     await db.meta.setCleanShutdown(false);
 
@@ -273,6 +293,46 @@ class AppDatabase {
       }
     }
     await Hive.close();
+  }
+
+  /// True when a synced table contains a row newer than its last successful
+  /// push watermark. Used only by the sign-out warning; it never blocks the
+  /// emergency path.
+  ///
+  /// If the deferred trips box has not opened yet, the result is conservative
+  /// (`true`) because pending history cannot be ruled out.
+  bool get hasUnsyncedLocalData {
+    bool newerThanWatermark(String table, Iterable<int> updatedAt) {
+      final watermark = meta.lastPushAtMsFor(table);
+      for (final value in updatedAt) {
+        if (value > watermark) return true;
+      }
+      return false;
+    }
+
+    if (newerThanWatermark(
+      'emergency_contacts',
+      _contactsBox.values.map((row) => row.updatedAt),
+    )) {
+      return true;
+    }
+    if (newerThanWatermark(
+      'accidents',
+      _accidentsBox.values.map((row) => row.updatedAt),
+    )) {
+      return true;
+    }
+    if (newerThanWatermark(
+      'emergency_alerts',
+      _alertsBox.values.map((row) => row.updatedAt),
+    )) {
+      return true;
+    }
+
+    final trips = _tripsBox;
+    if (trips == null) return true;
+    return newerThanWatermark(
+        'trips', trips.values.map((row) => row.updatedAt));
   }
 
   /// Clears all local user data (used by sign-out / account switch).

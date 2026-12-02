@@ -121,6 +121,12 @@ class MetaStore {
     await _box.put(MetaKeys.lastPullCursor, next);
   }
 
+  /// Forgets every pull cursor so the next pull is a full one (restore).
+  Future<void> clearPullCursors() => _box.delete(MetaKeys.lastPullCursor);
+
+  /// Forgets every push watermark (used after a full restore changes rows).
+  Future<void> clearPushWatermarks() => _box.delete(MetaKeys.lastPushAtMs);
+
   int? get lastFullRestoreAt => _asInt(_box.get(MetaKeys.lastFullRestoreAt));
 
   Future<void> setLastFullRestoreAt(int? value) => value == null
