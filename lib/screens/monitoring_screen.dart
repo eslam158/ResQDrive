@@ -132,7 +132,7 @@ extension _MonitoringScreenExtension on _MainScreenState {
                 child: infoCard(
                   Icons.vibration_rounded,
                   'Accelerometer',
-                  tr('بيانات تجريبية', 'Demo Data'),
+                  accelLabel,
                   _MainScreenState.orange,
                 ),
               ),
@@ -141,7 +141,7 @@ extension _MonitoringScreenExtension on _MainScreenState {
                 child: infoCard(
                   Icons.rotate_90_degrees_ccw_rounded,
                   'Gyroscope',
-                  tr('بيانات تجريبية', 'Demo Data'),
+                  gyroLabel,
                   _MainScreenState.orange,
                 ),
               ),
@@ -153,7 +153,7 @@ extension _MonitoringScreenExtension on _MainScreenState {
           infoCard(
             Icons.location_on_rounded,
             'GPS',
-            tr('بيانات تجريبية', 'Demo Data'),
+            gpsLabel,
             _MainScreenState.green,
           ),
 
@@ -162,7 +162,7 @@ extension _MonitoringScreenExtension on _MainScreenState {
           infoCard(
             Icons.speed_rounded,
             tr('السرعة الحالية', 'Current Speed'),
-            '0 km/h',
+            speedLabel,
             _MainScreenState.green,
           ),
 

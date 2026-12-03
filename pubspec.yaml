@@ -13,3 +13,7 @@ dev_dependencies:
   flutter_lints: ^3.0.0
 flutter:
   uses-material-design: true
+
+  # ADDED: AI model used by the native Kotlin crash classifier
+  assets:
+    - assets/models/

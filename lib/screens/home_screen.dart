@@ -252,7 +252,7 @@ extension _HomeScreenExtension on _MainScreenState {
                 child: infoCard(
                   Icons.speed_rounded,
                   tr('السرعة', 'Speed'),
-                  '0 km/h',
+                  speedLabel,
                   _MainScreenState.green,
                 ),
               ),
@@ -261,8 +261,10 @@ extension _HomeScreenExtension on _MainScreenState {
                 child: infoCard(
                   Icons.location_on_rounded,
                   'GPS',
-                  tr('غير متصل', 'Not Connected'),
-                  _MainScreenState.orange,
+                  gpsLabel,
+                  gpsConnected
+                      ? _MainScreenState.green
+                      : _MainScreenState.orange,
                 ),
               ),
             ],

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'services/native_bridge.dart';
 
 part 'screens/home_screen.dart';
 part 'screens/monitoring_screen.dart';
@@ -8,6 +9,14 @@ part 'screens/emergency_screen.dart';
 part 'screens/history_screen.dart';
 part 'screens/settings_screen.dart';
 part 'widgets/reusable_widgets.dart';
+
+// ============================================================================
+// Speed gate for the native monitoring pipeline.
+//   false -> sensors are ALWAYS on (desk / indoor testing).
+//   true  -> sensors only run while GPS speed >= ~25 km/h (real driving, saves battery).
+// Set to true before the real demo / real driving test.
+// ============================================================================
+const bool kUseSpeedGate = false;
 
 void main() {
   runApp(const RiskDriveApp());
@@ -96,6 +105,15 @@ class _MainScreenState extends State<MainScreen> {
   // Monitoring
   bool isMonitoring = false;
 
+  // Live data coming from Kotlin (see services/native_bridge.dart)
+  final NativeBridge bridge = NativeBridge.instance;
+  StreamSubscription<Map<String, dynamic>>? nativeSub;
+  Map<String, dynamic> nativeStatus = {};
+  double speedKmh = 0;
+  bool gpsConnected = false;
+  String? lastPredictionLabel;
+  bool lastPredictionVerified = false;
+
   // Accident Alert
   bool showAlert = false;
   int alertSeconds = 20;
@@ -124,17 +142,91 @@ class _MainScreenState extends State<MainScreen> {
       widget.isDark ? const Color(0xFF98A2B3) : const Color(0xFF667085);
 
   @override
+  void initState() {
+    super.initState();
+    nativeSub = bridge.events.listen(onNativeEvent, onError: (_) {});
+    bridge.refreshStatus();
+  }
+
+  @override
   void dispose() {
+    nativeSub?.cancel();
     alertTimer?.cancel();
     super.dispose();
   }
 
-  // Toggle Monitoring
-  void toggleMonitoring() {
-    setState(() {
-      isMonitoring = !isMonitoring;
-    });
+  // Toggle Monitoring (starts / stops the native pipeline; falls back to a
+  // local flag on web / iOS / desktop)
+  Future<void> toggleMonitoring() async {
+    if (!bridge.isSupported) {
+      setState(() => isMonitoring = !isMonitoring);
+      return;
+    }
+    if (isMonitoring) {
+      await bridge.stop();
+    } else {
+      await bridge.requestPermissions(); // GPS is optional: sensors start anyway
+      await bridge.start(speedGate: kUseSpeedGate);
+    }
+    // the real state comes back through the "status" event
   }
+
+  // Events coming from Kotlin
+  void onNativeEvent(Map<String, dynamic> e) {
+    if (!mounted) return;
+    switch (e['type']) {
+      case 'status':
+        setState(() {
+          nativeStatus = e;
+          isMonitoring = e['monitoring'] == true;
+          if (e['locationPermission'] != true || e['gpsEnabled'] != true) {
+            gpsConnected = false;
+          }
+        });
+        break;
+      case 'speed':
+        setState(() {
+          speedKmh = (e['speedKmh'] as num).toDouble();
+          gpsConnected = true;
+        });
+        break;
+      case 'prediction':
+        setState(() {
+          lastPredictionLabel = e['label'] as String?;
+          lastPredictionVerified = e['specVerified'] == true;
+        });
+        break;
+      case 'crash':
+        if (isMonitoring && !showAlert) startAccidentAlert();
+        break;
+      default:
+        break; // impact / falseAlarm / sensor / modelError: not shown yet
+    }
+  }
+
+  String get accelLabel => bridge.isSupported
+      ? (nativeStatus['hasAccelerometer'] == true
+          ? (nativeStatus['sensorsActive'] == true
+              ? tr('يعمل', 'Active')
+              : tr('جاهز', 'Ready'))
+          : tr('غير متوفر', 'Unavailable'))
+      : tr('بيانات تجريبية', 'Demo Data');
+
+  String get gyroLabel => bridge.isSupported
+      ? (nativeStatus['hasGyroscope'] == true
+          ? (nativeStatus['sensorsActive'] == true
+              ? tr('يعمل', 'Active')
+              : tr('جاهز', 'Ready'))
+          : tr('غير متوفر', 'Unavailable'))
+      : tr('بيانات تجريبية', 'Demo Data');
+
+  String get gpsLabel => bridge.isSupported
+      ? (gpsConnected
+          ? tr('متصل', 'Connected')
+          : tr('غير متصل', 'Not Connected'))
+      : tr('بيانات تجريبية', 'Demo Data');
+
+  String get speedLabel => '${speedKmh.toStringAsFixed(0)} km/h';
 
   // Start Accident Alert
   void startAccidentAlert() {
@@ -172,6 +264,7 @@ class _MainScreenState extends State<MainScreen> {
 
   // Cancel Accident Alert
   void cancelAlert() {
+    bridge.stopAlarm(); // flash + voice off
     alertTimer?.cancel();
 
     setState(() {
