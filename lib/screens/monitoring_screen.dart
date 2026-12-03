@@ -182,7 +182,7 @@ extension _MonitoringScreenExtension on _MainScreenState {
           Material(
             color: Colors.transparent,
             child: InkWell(
-              onTap: startAccidentAlert,
+              onTap: () => unawaited(startAccidentAlert()),
               borderRadius: BorderRadius.circular(20),
               child: Container(
                 width: double.infinity,
@@ -228,8 +228,8 @@ extension _MonitoringScreenExtension on _MainScreenState {
                           const SizedBox(height: 5),
                           Text(
                             tr(
-                              'اختبار شاشة التنبيه',
-                              'Test the accident alert screen',
+                              'اختبار محاكاة للتنبيه والعد التنازلي',
+                              'Simulated alert and countdown test',
                             ),
                             style: TextStyle(
                               color: mutedColor,
@@ -255,8 +255,10 @@ extension _MonitoringScreenExtension on _MainScreenState {
           Center(
             child: Text(
               tr(
-                'زر تجريبي لاختبار شاشة التنبيه',
-                'Demo button for testing the alert screen',
+                'محاكاة: يسجل حادثًا تجريبيًا ويشغل العد التنازلي. '
+                'لا يتم إرسال رسائل SMS حقيقية.',
+                'Simulated: records a test accident and runs the countdown. '
+                'No real SMS is sent.',
               ),
               textAlign: TextAlign.center,
               style: TextStyle(

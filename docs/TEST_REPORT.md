@@ -1,6 +1,6 @@
 # Test Report — Local Database Module
 
-Date: **2026-12-02**
+Date: **2026-12-03**
 Scope: Phase 4 (sections **A**, **B**, **D**, section **C** benchmark) plus the
 Phase 7 cloud/sync and account work (section **F**). Section **G** is a manual
 real-device/Supabase checklist and is documented but **not executed** here.
@@ -24,7 +24,8 @@ real-device/Supabase checklist and is documented but **not executed** here.
 | `flutter test tool/benchmark.dart` | **1/1 passed** (prints the section C table) |
 
 Test composition: 20 Phase 1 + 21 Phase 2 + 4 follow-up + 24 Phase 3/fix +
-2 Phase 4 D + 12 Phase 7 sync + 4 Phase 6/7 auth + 1 widget = **98**.
+2 Phase 4 D + 11 Phase 7 sync + 11 auth repository + 4 Phase 6/7 auth gate +
+1 widget = **98**.
 
 ## A. Unit tests (`flutter test`)
 

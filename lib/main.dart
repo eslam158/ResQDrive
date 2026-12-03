@@ -6,9 +6,12 @@ import 'features/auth/account_screen.dart';
 import 'features/auth/auth_gate.dart';
 import 'features/auth/auth_repository.dart';
 import 'features/auth/supabase_auth_backend.dart';
+import 'features/contacts/emergency_contacts_screen.dart';
+import 'features/settings/alert_settings_section.dart';
 import 'features/sync/connectivity_provider.dart';
 import 'features/sync/supabase_remote.dart';
 import 'features/sync/sync_service.dart';
+import 'features/system_test/simulated_alert_sender.dart';
 
 part 'screens/home_screen.dart';
 part 'screens/monitoring_screen.dart';
@@ -17,6 +20,14 @@ part 'screens/emergency_screen.dart';
 part 'screens/history_screen.dart';
 part 'screens/settings_screen.dart';
 part 'widgets/reusable_widgets.dart';
+
+/// Local date/time used by History and the simulated alert message.
+String _formatDateTime(int ms) {
+  final date = DateTime.fromMillisecondsSinceEpoch(ms).toLocal();
+  String two(int value) => value.toString().padLeft(2, '0');
+  return '${date.year}-${two(date.month)}-${two(date.day)} '
+      '${two(date.hour)}:${two(date.minute)}';
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -250,12 +261,18 @@ class _MainScreenState extends State<MainScreen> {
 
   // Accident Alert
   bool showAlert = false;
-  int alertSeconds = 20;
+  late int alertSeconds;
   Timer? alertTimer;
+
+  /// Set only while the Phase 10 simulated System Test is running.
+  String? _testAccidentId;
+
+  bool get isSimulatedTest => _testAccidentId != null;
 
   /// Product countdown from persisted settings (clamped to 5–30 s).
   int get countdownSeconds =>
-      widget.localData?.settings.current.safeCountdownSec ?? 20;
+      widget.localData?.settings.current.safeCountdownSec ??
+      AppSettings().safeCountdownSec;
 
   // App Colors
   static const green = Color(0xFF16A36A);
@@ -298,15 +315,70 @@ class _MainScreenState extends State<MainScreen> {
     });
   }
 
-  // Start Accident Alert
-  void startAccidentAlert() {
+  // Start the simulated System Test (Phase 10).
+  //
+  // Records a real Accident record (source = testButton), starts the countdown
+  // with the persisted setting, and on expiry creates the initial alerts and
+  // hands them to the simulated sender. No SMS is sent.
+  Future<void> startAccidentAlert() async {
     alertTimer?.cancel();
+    final local = widget.localData;
+
+    if (local == null) {
+      // Demo-only fallback for the original widget test (no LocalData).
+      setState(() {
+        showAlert = true;
+        alertSeconds = countdownSeconds;
+      });
+      _runAlertTimer();
+      return;
+    }
+    if (_testAccidentId != null) return;
+
+    final countdown = local.settings.current.safeCountdownSec;
+    final Accident accident;
+    try {
+      accident = await local.accidents.recordDetected(
+        const DetectionResult(
+          eventClass: EventClass.crash,
+          confidence: 1.0,
+          severity: Severity.severe,
+          detectionSource: DetectionSource.testButton,
+        ),
+      );
+    } catch (error) {
+      _showTestError(
+        tr(
+          'تعذر تسجيل اختبار الحادث: $error',
+          'Could not record the test accident: $error',
+        ),
+      );
+      return;
+    }
+
+    final started =
+        await local.accidents.markCountdownStarted(accident.id, countdown);
+    if (!mounted) return;
+    if (!started) {
+      _showTestError(
+        tr(
+          'تعذر بدء العد التنازلي لهذا الاختبار.',
+          'Could not start the countdown for this test.',
+        ),
+      );
+      return;
+    }
 
     setState(() {
+      _testAccidentId = accident.id;
       showAlert = true;
-      alertSeconds = countdownSeconds;
+      alertSeconds = countdown;
     });
+    _runAlertTimer();
+  }
 
+  void _runAlertTimer() {
+    alertTimer?.cancel();
     alertTimer = Timer.periodic(
       const Duration(seconds: 1),
       (timer) {
@@ -321,29 +393,83 @@ class _MainScreenState extends State<MainScreen> {
           });
         } else {
           timer.cancel();
-
-          setState(() {
-            alertSeconds = 0;
-            showAlert = false;
-            selectedIndex = 4;
-          });
+          unawaited(_finishAlert());
         }
       },
     );
   }
 
-  // Cancel Accident Alert
-  void cancelAlert() {
-    alertTimer?.cancel();
+  Future<void> _finishAlert() async {
+    final local = widget.localData;
+    final id = _testAccidentId;
 
+    if (local != null && id != null) {
+      final triggered = await local.accidents.markAlertTriggered(
+        id,
+        TriggerReason.countdownExpired,
+      );
+      if (triggered) {
+        final accident = local.accidents.byId(id);
+        if (accident != null) {
+          final alerts = await local.alerts.createForAccident(
+            accident,
+            local.contacts.activeOrdered(),
+            _simulatedMessage(accident),
+          );
+          await SimulatedAlertSender(local.alerts).send(alerts);
+        }
+      }
+    }
+
+    if (!mounted) return;
+    setState(() {
+      alertSeconds = 0;
+      showAlert = false;
+      selectedIndex = 4;
+      _testAccidentId = null;
+    });
+  }
+
+  String _simulatedMessage(Accident accident) {
+    final when = _formatDateTime(accident.detectedAt);
+    return tr(
+      'تنبيه محاكاة (اختبار) — حادث ${accident.referenceCode} في $when. '
+          'لم يتم إرسال SMS.',
+      'SIMULATED TEST ALERT — accident ${accident.referenceCode} at $when. '
+          'No SMS was sent.',
+    );
+  }
+
+  void _showTestError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), backgroundColor: red),
+    );
+  }
+
+  // Cancel the simulated test and mark the accident cancelled.
+  Future<void> cancelAlert() async {
+    alertTimer?.cancel();
+    final local = widget.localData;
+    final id = _testAccidentId;
+
+    if (local != null && id != null) {
+      await local.accidents.cancel(id);
+    }
+
+    if (!mounted) return;
     setState(() {
       showAlert = false;
       alertSeconds = countdownSeconds;
+      _testAccidentId = null;
     });
   }
 
   // Navigation
   void changeTab(int index) {
+    if (_testAccidentId != null) {
+      unawaited(cancelAlert());
+    }
     alertTimer?.cancel();
 
     setState(() {

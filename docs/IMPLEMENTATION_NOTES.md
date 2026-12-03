@@ -603,3 +603,22 @@ Seeding 10 000 trips took 69.4 ms; `summary()` returned `tripCount=10000`.
 
 The complete docs/05 A/B/D result table, the exact test edits and the benchmark
 caveat are in `docs/TEST_REPORT.md`.
+
+### Phase 8/9 notes
+
+- The snapshot writer test now awaits `LocalData.flush()` instead of polling
+  the file; see `docs/TEST_REPORT.md` item 6.
+- Theme/language are persisted in `AppSettings` (`isDarkMode`, `languageCode`)
+  through `SettingsRepository`; the countdown reads `safeCountdownSec` and
+  History reads `TripRepository.summary()`.
+- `android:allowBackup="false"` is set in
+  `android/app/src/main/AndroidManifest.xml`; `INTERNET` is unchanged.
+- **Before release:** change the Android `applicationId` from the template
+  value in `android/app/build.gradle(.kts)`. This was deliberately not changed
+  in Phase 9.
+- Repository interfaces (`SettingsRepository`, `ContactsRepository`,
+  `TripRepository`, `AccidentRepository`, `AlertRepository`) live in
+  `lib/data/repositories/` and are exported by `lib/data/data.dart`. The
+  concrete classes are `Hive*Repository`; the old `Repository(db)` constructors
+  still work through factory redirects, so no test or tool call site changed.
+
