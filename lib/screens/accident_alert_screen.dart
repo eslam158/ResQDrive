@@ -17,6 +17,44 @@ extension _AccidentAlertScreenExtension on _MainScreenState {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
+                  if (isSimulatedTest) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _MainScreenState.orange.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: _MainScreenState.orange.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.science_outlined,
+                            color: _MainScreenState.orange,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 7),
+                          Text(
+                            tr(
+                              'محاكاة — لن يتم إرسال SMS',
+                              'Simulated — no SMS is sent',
+                            ),
+                            style: const TextStyle(
+                              color: _MainScreenState.orange,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                  ],
                   TweenAnimationBuilder<double>(
                     tween: Tween(begin: 0.85, end: 1.0),
                     duration: const Duration(milliseconds: 700),
@@ -229,12 +267,12 @@ extension _AccidentAlertScreenExtension on _MainScreenState {
                     width: double.infinity,
                     height: 54,
                     child: OutlinedButton.icon(
-                      onPressed: () => changeTab(4),
+                      onPressed: () => unawaited(confirmHelp()),
                       icon: const Icon(Icons.emergency_rounded),
                       label: Text(
                         tr(
-                          'فتح شاشة الطوارئ',
-                          'Open Emergency Screen',
+                          'أحتاج المساعدة الآن',
+                          'Confirm Help Now',
                         ),
                         style: const TextStyle(
                           fontWeight: FontWeight.w700,

@@ -100,6 +100,112 @@ extension _SettingsScreenExtension on _MainScreenState {
 
           const SizedBox(height: 28),
 
+          if (widget.localData != null) ...[
+            // Alert settings (Phase 10), bound to SettingsRepository.
+            settingsSectionTitle(
+              tr('إعدادات التنبيه', 'Alert Settings'),
+            ),
+            AlertSettingsSection(
+              settings: widget.localData!.settings,
+              isDark: widget.isDark,
+              isArabic: widget.isArabic,
+            ),
+
+            const SizedBox(height: 28),
+
+            // Emergency contacts (Phase 10).
+            settingsSectionTitle(
+              tr('جهات اتصال الطوارئ', 'Emergency Contacts'),
+            ),
+            _settingsCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _settingsHeader(
+                    Icons.contacts_rounded,
+                    tr('جهات اتصال الطوارئ', 'Emergency Contacts'),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    tr(
+                      'أضف حتى 5 جهات نشطة. الأولوية تحدد ترتيب إرسال التنبيه.',
+                      'Add up to 5 active contacts. Priority decides alert order.',
+                    ),
+                    style: TextStyle(
+                      color: mutedColor,
+                      fontSize: 12.5,
+                      height: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      key: const ValueKey('emergency_contacts_tile'),
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => EmergencyContactsScreen(
+                              localData: widget.localData!,
+                              isDark: widget.isDark,
+                              isArabic: widget.isArabic,
+                            ),
+                          ),
+                        );
+                      },
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 13,
+                          vertical: 13,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _MainScreenState.green.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: _MainScreenState.green.withValues(
+                              alpha: 0.35,
+                            ),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.people_alt_outlined,
+                              color: _MainScreenState.green,
+                              size: 21,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                tr(
+                                  'إدارة جهات الاتصال',
+                                  'Manage contacts',
+                                ),
+                                style: TextStyle(
+                                  color: textColor,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            const Icon(
+                              Icons.arrow_forward_ios_rounded,
+                              color: _MainScreenState.green,
+                              size: 16,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 28),
+          ],
+
           // App information
           settingsSectionTitle(
             tr('حول التطبيق', 'About App'),
