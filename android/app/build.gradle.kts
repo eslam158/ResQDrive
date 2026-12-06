@@ -43,3 +43,9 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+// ADDED: TensorFlow Lite (runs the AI model) + Activity Recognition (IN_VEHICLE)
+dependencies {
+    implementation("org.tensorflow:tensorflow-lite:2.16.1")
+    implementation("com.google.android.gms:play-services-location:21.3.0")
+}

@@ -267,12 +267,12 @@ extension _AccidentAlertScreenExtension on _MainScreenState {
                     width: double.infinity,
                     height: 54,
                     child: OutlinedButton.icon(
-                      onPressed: () => changeTab(4),
+                      onPressed: () => unawaited(confirmHelp()),
                       icon: const Icon(Icons.emergency_rounded),
                       label: Text(
                         tr(
-                          'فتح شاشة الطوارئ',
-                          'Open Emergency Screen',
+                          'أحتاج المساعدة الآن',
+                          'Confirm Help Now',
                         ),
                         style: const TextStyle(
                           fontWeight: FontWeight.w700,

@@ -1,5 +1,120 @@
 package com.example.risk_drive
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import com.example.risk_drive.bridge.EventBus
+import com.example.risk_drive.service.MonitoringHost
+import com.example.risk_drive.service.MonitoringService
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity()
+/**
+ * The Activity is now ONLY a remote control. The real work (sensors, GPS, model, alarm)
+ * lives in MonitoringService / MonitoringHost, so it keeps running when this Activity is gone.
+ */
+class MainActivity : FlutterActivity() {
+
+    private var pendingPermissionResult: MethodChannel.Result? = null
+
+    // Always fetch it fresh: the service may have released the old instance.
+    private fun controller(): MonitoringController = MonitoringHost.get(this)
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+
+        // ---- commands: Flutter -> Kotlin ----
+        MethodChannel(messenger, CONTROL_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> {
+                    val gate = call.argument<Boolean>("speedGate") ?: false
+                    MonitoringService.start(this, gate)      // the service starts the controller
+                    result.success(null)
+                }
+                "stop" -> {
+                    MonitoringService.stop(this)             // service onDestroy stops everything
+                    result.success(null)
+                }
+                "status" -> {
+                    controller().emitStatus()
+                    result.success(null)
+                }
+                "stopAlarm" -> {                              // "I am OK" -> flash + voice off
+                    MonitoringHost.peek()?.stopAlarm()
+                    result.success(null)
+                }
+                "requestPermissions" -> {
+                    val missing = requiredPermissions().filter {
+                        ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+                    }
+                    if (missing.isEmpty()) {
+                        result.success(controller().hasLocationPermission())
+                    } else if (pendingPermissionResult != null) {
+                        result.error("BUSY", "A permission request is already running", null)
+                    } else {
+                        pendingPermissionResult = result
+                        ActivityCompat.requestPermissions(this, missing.toTypedArray(), PERMISSION_REQUEST)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        // ---- events: Kotlin -> Flutter ----
+        EventChannel(messenger, EVENT_CHANNEL).setStreamHandler(object : EventChannel.StreamHandler {
+            override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                EventBus.sink = events
+                controller().emitStatus()
+            }
+
+            override fun onCancel(arguments: Any?) {
+                EventBus.sink = null
+            }
+        })
+    }
+
+    /** Location (needed by the service) + notification (Android 13+, so the user can see/stop it). */
+    private fun requiredPermissions(): List<String> {
+        val list = mutableListOf(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            list += Manifest.permission.ACTIVITY_RECOGNITION   // lets Google tell us "IN_VEHICLE"
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            list += Manifest.permission.POST_NOTIFICATIONS
+        }
+        return list
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == PERMISSION_REQUEST) {
+            pendingPermissionResult?.success(controller().hasLocationPermission())
+            pendingPermissionResult = null
+            controller().onPermissionsChanged()
+        }
+    }
+
+    override fun onDestroy() {
+        // Do NOT release the controller here: the foreground service owns it now.
+        EventBus.sink = null
+        super.onDestroy()
+    }
+
+    companion object {
+        const val CONTROL_CHANNEL = "resqdrive/control"
+        const val EVENT_CHANNEL = "resqdrive/events"
+        private const val PERMISSION_REQUEST = 1001
+    }
+}

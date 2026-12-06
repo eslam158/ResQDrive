@@ -11,7 +11,8 @@ import 'features/settings/alert_settings_section.dart';
 import 'features/sync/connectivity_provider.dart';
 import 'features/sync/supabase_remote.dart';
 import 'features/sync/sync_service.dart';
-import 'features/system_test/simulated_alert_sender.dart';
+import 'emergency/emergency_controller.dart';
+import 'services/native_bridge.dart';
 
 part 'screens/home_screen.dart';
 part 'screens/monitoring_screen.dart';
@@ -253,6 +254,11 @@ class MainScreen extends StatefulWidget {
 }
 
 class _MainScreenState extends State<MainScreen> {
+  /// Desktop testing disables the ~25 km/h speed gate. Build with
+  /// `--dart-define=RESQ_SPEED_GATE=true` for real driving.
+  static const bool useSpeedGate =
+      bool.fromEnvironment('RESQ_SPEED_GATE', defaultValue: false);
+
   // Navigation
   int selectedIndex = 0;
 
@@ -261,13 +267,39 @@ class _MainScreenState extends State<MainScreen> {
 
   // Accident Alert
   bool showAlert = false;
-  late int alertSeconds;
-  Timer? alertTimer;
+  int alertSeconds = 5;
+  Timer? _demoTimer;
 
-  /// Set only while the Phase 10 simulated System Test is running.
-  String? _testAccidentId;
+  // Unified emergency layer (database + native crash events).
+  EmergencyController? _emergency;
+  EmergencyUiState _emergencyState = const EmergencyUiState.initial();
+  StreamSubscription<Map<String, dynamic>>? _nativeEvents;
 
-  bool get isSimulatedTest => _testAccidentId != null;
+  // Last values pushed by the Kotlin monitoring service.
+  Map<String, dynamic> _nativeStatus = const <String, dynamic>{};
+  double? speedKmh;
+  int? _lastSpeedAtMs;
+  double? lastLat;
+  double? lastLng;
+  String? lastPredictionLabel;
+
+  bool get isSimulatedTest => _emergencyState.isSimulated;
+
+  EmergencyUiState get emergencyState => _emergencyState;
+
+  double get currentSpeedKmh {
+    final value = speedKmh;
+    if (value == null) return 0;
+    final at = _lastSpeedAtMs;
+    if (at != null &&
+        DateTime.now().millisecondsSinceEpoch - at > 10000) {
+      return 0;
+    }
+    return value;
+  }
+
+  bool get hasGpsFix =>
+      lastLat != null && lastLng != null && _lastSpeedAtMs != null;
 
   /// Product countdown from persisted settings (clamped to 5–30 s).
   int get countdownSeconds =>
@@ -300,19 +332,175 @@ class _MainScreenState extends State<MainScreen> {
   void initState() {
     super.initState();
     alertSeconds = countdownSeconds;
+    final local = widget.localData;
+    if (local != null) {
+      final controller = EmergencyController(
+        localData: local,
+        onStateChanged: _onEmergencyState,
+      );
+      _emergency = controller;
+      _emergencyState = controller.state;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(_recoverPendingAlerts());
+      });
+    }
+  }
+
+  /// After the first frame, make sure accidents that recovery moved to
+  /// `alertTriggered` while the app was closed still get initial alerts.
+  Future<void> _recoverPendingAlerts() async {
+    final local = widget.localData;
+    final controller = _emergency;
+    if (local == null || controller == null) return;
+    try {
+      await local.openDeferredBoxes();
+    } catch (_) {
+      return;
+    }
+    await controller.recoverPendingAlerts();
   }
 
   @override
   void dispose() {
-    alertTimer?.cancel();
+    _demoTimer?.cancel();
+    _nativeEvents?.cancel();
+    unawaited(_emergency?.dispose());
     super.dispose();
+  }
+
+  void _onEmergencyState(EmergencyUiState state) {
+    if (!mounted) {
+      _emergencyState = state;
+      return;
+    }
+
+    setState(() {
+      _emergencyState = state;
+      alertSeconds = state.remainingSeconds;
+      switch (state.phase) {
+        case EmergencyPhase.preparing:
+        case EmergencyPhase.countdown:
+          showAlert = true;
+          break;
+        case EmergencyPhase.awaitingConfirmation:
+        case EmergencyPhase.helpConfirmed:
+          showAlert = false;
+          selectedIndex = 4;
+          break;
+        case EmergencyPhase.idle:
+        case EmergencyPhase.cancelled:
+        case EmergencyPhase.completed:
+        case EmergencyPhase.error:
+          showAlert = false;
+          break;
+      }
+    });
+
+    if (state.phase == EmergencyPhase.error && state.errorMessage != null) {
+      _showTestError(state.errorMessage!);
+    }
   }
 
   // Toggle Monitoring
   void toggleMonitoring() {
-    setState(() {
-      isMonitoring = !isMonitoring;
-    });
+    unawaited(_toggleMonitoring());
+  }
+
+  Future<void> _toggleMonitoring() async {
+    final bridge = NativeBridge.instance;
+
+    if (isMonitoring) {
+      await _nativeEvents?.cancel();
+      _nativeEvents = null;
+      await bridge.stop();
+      if (!mounted) return;
+      setState(() {
+        isMonitoring = false;
+        speedKmh = null;
+        _lastSpeedAtMs = null;
+        lastLat = null;
+        lastLng = null;
+        lastPredictionLabel = null;
+        _nativeStatus = const <String, dynamic>{};
+      });
+      return;
+    }
+
+    final granted = await bridge.requestPermissions();
+    if (!mounted) return;
+    _subscribeToNative(bridge);
+    await bridge.refreshStatus();
+    await bridge.start(speedGate: useSpeedGate);
+    if (!mounted) return;
+    setState(() => isMonitoring = true);
+
+    if (!granted && bridge.isSupported) {
+      _showTestError(
+        tr(
+          'لم يتم منح كل الأذونات، قد لا تعمل بعض المستشعرات.',
+          'Some permissions were not granted; some sensors may not work.',
+        ),
+      );
+    }
+  }
+
+  void _subscribeToNative(NativeBridge bridge) {
+    unawaited(_nativeEvents?.cancel());
+    _nativeEvents = bridge.events.listen(
+      _onNativeEvent,
+      onError: (Object error, StackTrace stackTrace) {
+        debugPrint('Native events error: $error');
+      },
+    );
+  }
+
+  void _onNativeEvent(Map<String, dynamic> event) {
+    if (!mounted) return;
+    switch (event['type']) {
+      case 'status':
+        setState(() {
+          _nativeStatus = Map<String, dynamic>.from(event);
+          isMonitoring = event['monitoring'] == true;
+        });
+        break;
+      case 'speed':
+        setState(() {
+          speedKmh = (event['speedKmh'] as num?)?.toDouble();
+          _lastSpeedAtMs = DateTime.now().millisecondsSinceEpoch;
+          lastLat = (event['lat'] as num?)?.toDouble();
+          lastLng = (event['lon'] as num?)?.toDouble();
+        });
+        break;
+      case 'sensor':
+        setState(() {
+          _nativeStatus = <String, dynamic>{..._nativeStatus, ...event};
+        });
+        break;
+      case 'prediction':
+        setState(() {
+          lastPredictionLabel = event['label'] as String?;
+          _nativeStatus = <String, dynamic>{..._nativeStatus, ...event};
+        });
+        break;
+      case 'crash':
+        final controller = _emergency;
+        if (controller != null) {
+          unawaited(controller.startFromNative(event));
+        }
+        break;
+      case 'modelError':
+        setState(() {
+          _nativeStatus = <String, dynamic>{
+            ..._nativeStatus,
+            'modelError': event['message'],
+          };
+        });
+        break;
+      case 'falseAlarm':
+        break;
+      default:
+        break;
+    }
   }
 
   // Start the simulated System Test (Phase 10).
@@ -321,123 +509,49 @@ class _MainScreenState extends State<MainScreen> {
   // with the persisted setting, and on expiry creates the initial alerts and
   // hands them to the simulated sender. No SMS is sent.
   Future<void> startAccidentAlert() async {
-    alertTimer?.cancel();
-    final local = widget.localData;
-
-    if (local == null) {
+    final controller = _emergency;
+    if (controller == null) {
       // Demo-only fallback for the original widget test (no LocalData).
       setState(() {
         showAlert = true;
         alertSeconds = countdownSeconds;
       });
-      _runAlertTimer();
+      _runDemoAlertTimer();
       return;
     }
-    if (_testAccidentId != null) return;
 
-    final countdown = local.settings.current.safeCountdownSec;
-    final Accident accident;
-    try {
-      accident = await local.accidents.recordDetected(
-        const DetectionResult(
-          eventClass: EventClass.crash,
-          confidence: 1.0,
-          severity: Severity.severe,
-          detectionSource: DetectionSource.testButton,
-        ),
-      );
-    } catch (error) {
+    final started = await controller.startTest();
+    if (!started && mounted) {
       _showTestError(
-        tr(
-          'تعذر تسجيل اختبار الحادث: $error',
-          'Could not record the test accident: $error',
-        ),
+        controller.state.errorMessage ??
+            tr(
+              'تعذر بدء اختبار الحادث.',
+              'Could not start the test accident.',
+            ),
       );
-      return;
     }
-
-    final started =
-        await local.accidents.markCountdownStarted(accident.id, countdown);
-    if (!mounted) return;
-    if (!started) {
-      _showTestError(
-        tr(
-          'تعذر بدء العد التنازلي لهذا الاختبار.',
-          'Could not start the countdown for this test.',
-        ),
-      );
-      return;
-    }
-
-    setState(() {
-      _testAccidentId = accident.id;
-      showAlert = true;
-      alertSeconds = countdown;
-    });
-    _runAlertTimer();
   }
 
-  void _runAlertTimer() {
-    alertTimer?.cancel();
-    alertTimer = Timer.periodic(
-      const Duration(seconds: 1),
-      (timer) {
-        if (!mounted) {
-          timer.cancel();
-          return;
-        }
-
-        if (alertSeconds > 1) {
-          setState(() {
-            alertSeconds--;
-          });
-        } else {
-          timer.cancel();
-          unawaited(_finishAlert());
-        }
-      },
-    );
-  }
-
-  Future<void> _finishAlert() async {
-    final local = widget.localData;
-    final id = _testAccidentId;
-
-    if (local != null && id != null) {
-      final triggered = await local.accidents.markAlertTriggered(
-        id,
-        TriggerReason.countdownExpired,
-      );
-      if (triggered) {
-        final accident = local.accidents.byId(id);
-        if (accident != null) {
-          final alerts = await local.alerts.createForAccident(
-            accident,
-            local.contacts.activeOrdered(),
-            _simulatedMessage(accident),
-          );
-          await SimulatedAlertSender(local.alerts).send(alerts);
-        }
+  void _runDemoAlertTimer() {
+    _demoTimer?.cancel();
+    var seconds = alertSeconds;
+    _demoTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
       }
-    }
-
-    if (!mounted) return;
-    setState(() {
-      alertSeconds = 0;
-      showAlert = false;
-      selectedIndex = 4;
-      _testAccidentId = null;
+      if (seconds > 1) {
+        seconds--;
+        setState(() => alertSeconds = seconds);
+      } else {
+        timer.cancel();
+        setState(() {
+          alertSeconds = 0;
+          showAlert = false;
+          selectedIndex = 4;
+        });
+      }
     });
-  }
-
-  String _simulatedMessage(Accident accident) {
-    final when = _formatDateTime(accident.detectedAt);
-    return tr(
-      'تنبيه محاكاة (اختبار) — حادث ${accident.referenceCode} في $when. '
-          'لم يتم إرسال SMS.',
-      'SIMULATED TEST ALERT — accident ${accident.referenceCode} at $when. '
-          'No SMS was sent.',
-    );
   }
 
   void _showTestError(String message) {
@@ -449,33 +563,63 @@ class _MainScreenState extends State<MainScreen> {
 
   // Cancel the simulated test and mark the accident cancelled.
   Future<void> cancelAlert() async {
-    alertTimer?.cancel();
-    final local = widget.localData;
-    final id = _testAccidentId;
-
-    if (local != null && id != null) {
-      await local.accidents.cancel(id);
+    final controller = _emergency;
+    if (controller != null) {
+      await controller.cancel();
+      return;
     }
 
+    _demoTimer?.cancel();
     if (!mounted) return;
     setState(() {
       showAlert = false;
       alertSeconds = countdownSeconds;
-      _testAccidentId = null;
     });
+  }
+
+  /// The user confirms they need help before the countdown ends.
+  Future<void> confirmHelp() async {
+    await _emergency?.confirmHelp();
+  }
+
+  /// The user is safe after alerts went out.
+  Future<void> completeEmergency() async {
+    await _emergency?.complete();
+  }
+
+  /// Clears a finished/cancelled emergency and returns to the idle screen.
+  Future<void> resetEmergency() async {
+    await _emergency?.reset();
+  }
+
+  Future<void> sendAlertViaSms(EmergencyAlert alert) async {
+    final controller = _emergency;
+    if (controller == null) return;
+    final opened = await controller.sendAlertViaSms(alert);
+    if (!opened && mounted) {
+      _showTestError(
+        tr(
+          'تعذر فتح تطبيق الرسائل.',
+          'Could not open the SMS app.',
+        ),
+      );
+    }
+  }
+
+  void toggleEmergencyContact(String id) {
+    _emergency?.toggleContact(id);
+  }
+
+  void selectAllEmergencyContacts() {
+    _emergency?.selectAllContacts();
   }
 
   // Navigation
   void changeTab(int index) {
-    if (_testAccidentId != null) {
-      unawaited(cancelAlert());
-    }
-    alertTimer?.cancel();
-
+    if (showAlert) return;
+    if (index == 4) _emergency?.refreshContacts();
     setState(() {
       selectedIndex = index;
-      showAlert = false;
-      alertSeconds = countdownSeconds;
     });
   }
 

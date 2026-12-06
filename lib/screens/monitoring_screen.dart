@@ -132,8 +132,12 @@ extension _MonitoringScreenExtension on _MainScreenState {
                 child: infoCard(
                   Icons.vibration_rounded,
                   'Accelerometer',
-                  tr('بيانات تجريبية', 'Demo Data'),
-                  _MainScreenState.orange,
+                  _nativeStatus['hasAccelerometer'] == true
+                      ? tr('متصل', 'Ready')
+                      : tr('غير متاح', 'Unavailable'),
+                  _nativeStatus['hasAccelerometer'] == true
+                      ? _MainScreenState.green
+                      : _MainScreenState.orange,
                 ),
               ),
               const SizedBox(width: 12),
@@ -141,8 +145,12 @@ extension _MonitoringScreenExtension on _MainScreenState {
                 child: infoCard(
                   Icons.rotate_90_degrees_ccw_rounded,
                   'Gyroscope',
-                  tr('بيانات تجريبية', 'Demo Data'),
-                  _MainScreenState.orange,
+                  _nativeStatus['hasGyroscope'] == true
+                      ? tr('متصل', 'Ready')
+                      : tr('غير متاح', 'Unavailable'),
+                  _nativeStatus['hasGyroscope'] == true
+                      ? _MainScreenState.green
+                      : _MainScreenState.orange,
                 ),
               ),
             ],
@@ -153,8 +161,13 @@ extension _MonitoringScreenExtension on _MainScreenState {
           infoCard(
             Icons.location_on_rounded,
             'GPS',
-            tr('بيانات تجريبية', 'Demo Data'),
-            _MainScreenState.green,
+            hasGpsFix
+                ? '${lastLat!.toStringAsFixed(4)}, '
+                    '${lastLng!.toStringAsFixed(4)}'
+                : (_nativeStatus['gpsEnabled'] == true
+                    ? tr('بانتظار أول تحديد', 'Waiting for a fix')
+                    : tr('غير متصل', 'Not Connected')),
+            hasGpsFix ? _MainScreenState.green : _MainScreenState.orange,
           ),
 
           const SizedBox(height: 14),
@@ -162,8 +175,24 @@ extension _MonitoringScreenExtension on _MainScreenState {
           infoCard(
             Icons.speed_rounded,
             tr('السرعة الحالية', 'Current Speed'),
-            '0 km/h',
+            '${currentSpeedKmh.toStringAsFixed(0)} km/h',
             _MainScreenState.green,
+          ),
+
+          const SizedBox(height: 14),
+
+          infoCard(
+            Icons.memory_rounded,
+            tr('نموذج الذكاء الاصطناعي', 'AI Model'),
+            _nativeStatus['modelReady'] == true
+                ? (lastPredictionLabel ??
+                    tr('جاهز', 'Ready'))
+                : (_nativeStatus['modelError'] != null
+                    ? tr('خطأ في تحميل النموذج', 'Model failed to load')
+                    : tr('غير محمّل', 'Not loaded')),
+            _nativeStatus['modelReady'] == true
+                ? _MainScreenState.green
+                : _MainScreenState.orange,
           ),
 
           const SizedBox(height: 28),
