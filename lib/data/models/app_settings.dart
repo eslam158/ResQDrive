@@ -30,6 +30,11 @@ class AppSettings {
     this.debugLogging = false,
     this.onboardingCompleted = false,
     int? updatedAt,
+    this.emergencyConsentAccepted = false,
+    this.emergencyConsentAcceptedAtMs,
+    this.emergencyConsentVersion,
+    this.locationSharingConsentAccepted = false,
+    this.locationSharingConsentAcceptedAtMs,
   }) : updatedAt = updatedAt ?? nowMs();
 
   @HiveField(0)
@@ -81,7 +86,24 @@ class AppSettings {
   @HiveField(15)
   final int updatedAt;
 
-  /// Countdown is clamped to the product range 5–30 seconds.
+  /// User explicitly confirmed emergency notifications may be prepared/sent via
+  /// supported channels. This is app-side consent, not recipient consent.
+  @HiveField(16)
+  final bool emergencyConsentAccepted;
+
+  @HiveField(17)
+  final int? emergencyConsentAcceptedAtMs;
+
+  @HiveField(18)
+  final String? emergencyConsentVersion;
+
+  @HiveField(19)
+  final bool locationSharingConsentAccepted;
+
+  @HiveField(20)
+  final int? locationSharingConsentAcceptedAtMs;
+
+  /// Countdown is clamped to the product range 5�?"30 seconds.
   int get safeCountdownSec => countdownSec.clamp(5, 30);
 
   AppSettings copyWith({
@@ -101,6 +123,11 @@ class AppSettings {
     bool? debugLogging,
     bool? onboardingCompleted,
     int? updatedAt,
+    bool? emergencyConsentAccepted,
+    Object? emergencyConsentAcceptedAtMs = _unset,
+    Object? emergencyConsentVersion = _unset,
+    bool? locationSharingConsentAccepted,
+    Object? locationSharingConsentAcceptedAtMs = _unset,
   }) =>
       AppSettings(
         countdownSec: countdownSec ?? this.countdownSec,
@@ -124,6 +151,20 @@ class AppSettings {
         debugLogging: debugLogging ?? this.debugLogging,
         onboardingCompleted: onboardingCompleted ?? this.onboardingCompleted,
         updatedAt: updatedAt ?? this.updatedAt,
+        emergencyConsentAccepted:
+            emergencyConsentAccepted ?? this.emergencyConsentAccepted,
+        emergencyConsentAcceptedAtMs:
+            identical(emergencyConsentAcceptedAtMs, _unset)
+                ? this.emergencyConsentAcceptedAtMs
+                : emergencyConsentAcceptedAtMs as int?,
+        emergencyConsentVersion: identical(emergencyConsentVersion, _unset)
+            ? this.emergencyConsentVersion
+            : emergencyConsentVersion as String?,
+        locationSharingConsentAccepted: locationSharingConsentAccepted ??
+            this.locationSharingConsentAccepted,
+        locationSharingConsentAcceptedAtMs:
+            identical(locationSharingConsentAcceptedAtMs, _unset)
+                ? this.locationSharingConsentAcceptedAtMs
+                : locationSharingConsentAcceptedAtMs as int?,
       );
 }
-

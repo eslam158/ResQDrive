@@ -12,6 +12,8 @@ import 'features/sync/connectivity_provider.dart';
 import 'features/sync/supabase_remote.dart';
 import 'features/sync/sync_service.dart';
 import 'emergency/emergency_controller.dart';
+import 'emergency/emergency_message_builder.dart';
+import 'emergency/emergency_call_launcher.dart';
 import 'services/native_bridge.dart';
 
 part 'screens/home_screen.dart';
@@ -150,8 +152,7 @@ class _RiskDriveAppState extends State<RiskDriveApp> {
     if (settings == null) return;
     unawaited(
       settings.update(
-        (current) =>
-            current.copyWith(languageCode: value ? 'ar' : 'en'),
+        (current) => current.copyWith(languageCode: value ? 'ar' : 'en'),
       ),
     );
   }
@@ -253,7 +254,7 @@ class MainScreen extends StatefulWidget {
   State<MainScreen> createState() => _MainScreenState();
 }
 
-class _MainScreenState extends State<MainScreen> {
+class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   /// Desktop testing disables the ~25 km/h speed gate. Build with
   /// `--dart-define=RESQ_SPEED_GATE=true` for real driving.
   static const bool useSpeedGate =
@@ -274,6 +275,7 @@ class _MainScreenState extends State<MainScreen> {
   EmergencyController? _emergency;
   EmergencyUiState _emergencyState = const EmergencyUiState.initial();
   StreamSubscription<Map<String, dynamic>>? _nativeEvents;
+  bool _emergencyActionBusy = false;
 
   // Last values pushed by the Kotlin monitoring service.
   Map<String, dynamic> _nativeStatus = const <String, dynamic>{};
@@ -291,8 +293,7 @@ class _MainScreenState extends State<MainScreen> {
     final value = speedKmh;
     if (value == null) return 0;
     final at = _lastSpeedAtMs;
-    if (at != null &&
-        DateTime.now().millisecondsSinceEpoch - at > 10000) {
+    if (at != null && DateTime.now().millisecondsSinceEpoch - at > 10000) {
       return 0;
     }
     return value;
@@ -354,18 +355,36 @@ class _MainScreenState extends State<MainScreen> {
     if (local == null || controller == null) return;
     try {
       await local.openDeferredBoxes();
-    } catch (_) {
-      return;
+      await local.runStartupTasks(); // idempotent; ensures outbox/recovery ran
+      await controller.recoverPendingAlerts();
+    } catch (e) {
+      debugPrint('Startup emergency recovery failed: $e');
+      if (mounted) {
+        _showTestError(
+          tr(
+            'تعذر استعادة حالة الطوارئ بالكامل. تحقق من الحوادث والتنبيهات.',
+            'Could not fully restore emergency state. Check incidents/alerts.',
+          ),
+        );
+      }
     }
-    await controller.recoverPendingAlerts();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _demoTimer?.cancel();
     _nativeEvents?.cancel();
     unawaited(_emergency?.dispose());
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _emergency?.syncUi();
+      if (mounted) setState(() {});
+    }
   }
 
   void _onEmergencyState(EmergencyUiState state) {
@@ -561,49 +580,182 @@ class _MainScreenState extends State<MainScreen> {
     );
   }
 
+  Future<void> _runEmergencyAction(Future<void> Function() action) async {
+    if (_emergencyActionBusy) return;
+    if (mounted) setState(() => _emergencyActionBusy = true);
+    try {
+      await action();
+    } finally {
+      if (mounted) {
+        setState(() => _emergencyActionBusy = false);
+      } else {
+        _emergencyActionBusy = false;
+      }
+    }
+  }
+
+  Future<bool> _confirmEmergencyAction({
+    required String title,
+    required String message,
+    required String confirmLabel,
+    Color confirmColor = red,
+  }) async {
+    if (!mounted) return false;
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: Text(title),
+          content: SingleChildScrollView(child: Text(message)),
+          actions: [
+            Semantics(
+              button: true,
+              child: TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: Text(tr('رجوع', 'Back')),
+              ),
+            ),
+            Semantics(
+              button: true,
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: confirmColor,
+                  minimumSize: const Size(48, 48),
+                ),
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: Text(confirmLabel),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+    return result == true;
+  }
+
   // Cancel the simulated test and mark the accident cancelled.
   Future<void> cancelAlert() async {
-    final controller = _emergency;
-    if (controller != null) {
-      await controller.cancel();
-      return;
-    }
+    await _runEmergencyAction(() async {
+      final controller = _emergency;
+      if (controller != null) {
+        final result = await controller.cancel();
+        if (!mounted) return;
+        if (result.isCompleted || result.isAlreadyCompleted) return;
+        _showTestError(
+          result.message ??
+              tr('تعذر إلغاء التنبيه.', 'Could not cancel alert.'),
+        );
+        return;
+      }
 
-    _demoTimer?.cancel();
-    if (!mounted) return;
-    setState(() {
-      showAlert = false;
-      alertSeconds = countdownSeconds;
+      _demoTimer?.cancel();
+      if (!mounted) return;
+      setState(() {
+        showAlert = false;
+        alertSeconds = countdownSeconds;
+      });
     });
   }
 
   /// The user confirms they need help before the countdown ends.
   Future<void> confirmHelp() async {
-    await _emergency?.confirmHelp();
+    final confirmed = await _confirmEmergencyAction(
+      title: tr('تأكيد طلب المساعدة', 'Confirm help request'),
+      message: tr(
+        'سيتم تسجيل حالة الطوارئ وتجهيز تنبيهات جهات الاتصال. لن يتم إرسال SMS تلقائياً؛ سيفتح تطبيق الرسائل للتأكيد.',
+        'This will record the emergency and prepare contact alerts. SMS is not sent automatically; your SMS app will open for confirmation.',
+      ),
+      confirmLabel: tr('تأكيد المساعدة', 'Confirm help'),
+    );
+    if (!confirmed) return;
+    await _runEmergencyAction(() async {
+      final result = await _emergency?.confirmHelp();
+      if (!mounted || result == null) return;
+      if (result.isCompleted || result.isAlreadyCompleted) return;
+      _showTestError(
+        result.message ??
+            tr('تعذر تأكيد طلب المساعدة.', 'Could not confirm help.'),
+      );
+    });
   }
 
   /// The user is safe after alerts went out.
   Future<void> completeEmergency() async {
-    await _emergency?.complete();
+    final confirmed = await _confirmEmergencyAction(
+      title: tr('تأكيد أنك بخير', 'Confirm you are safe'),
+      message: tr(
+        'سيتم إغلاق حالة الطوارئ الحالية ووضع علامة أنك بخير.',
+        'This will close the current emergency and mark you as safe.',
+      ),
+      confirmLabel: tr('أنا بخير', 'I am safe'),
+      confirmColor: green,
+    );
+    if (!confirmed) return;
+    await _runEmergencyAction(() async {
+      final result = await _emergency?.complete();
+      if (!mounted || result == null) return;
+      if (result.isCompleted || result.isAlreadyCompleted) return;
+      _showTestError(
+        result.message ??
+            tr('تعذر إغلاق حالة الطوارئ.', 'Could not complete emergency.'),
+      );
+    });
   }
 
   /// Clears a finished/cancelled emergency and returns to the idle screen.
   Future<void> resetEmergency() async {
-    await _emergency?.reset();
+    await _runEmergencyAction(() async {
+      await _emergency?.reset();
+    });
   }
 
   Future<void> sendAlertViaSms(EmergencyAlert alert) async {
-    final controller = _emergency;
-    if (controller == null) return;
-    final opened = await controller.sendAlertViaSms(alert);
-    if (!opened && mounted) {
-      _showTestError(
-        tr(
-          'تعذر فتح تطبيق الرسائل.',
-          'Could not open the SMS app.',
-        ),
-      );
-    }
+    await _runEmergencyAction(() async {
+      final controller = _emergency;
+      if (controller == null) return;
+      final result = await controller.sendAlertViaSms(alert);
+      if (!mounted) return;
+      if (result.isCompleted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              tr(
+                'تم فتح تطبيق الرسائل. لم يتم الإرسال بعد؛ يجب تأكيد الإرسال من تطبيق SMS.',
+                'SMS composer opened. Message was not sent yet; confirm sending in your SMS app.',
+              ),
+            ),
+          ),
+        );
+        return;
+      }
+      if (result.isAlreadyCompleted) return;
+      final message = result.message ??
+          tr('تعذر فتح تطبيق الرسائل.', 'Could not open the SMS app.');
+      _showTestError(message);
+    });
+  }
+
+  Future<void> sendPendingAlertsSequentially() async {
+    await _runEmergencyAction(() async {
+      final controller = _emergency;
+      if (controller == null) return;
+      final result = await controller.sendPendingAlertsSequentially();
+      if (!mounted) return;
+      if (result.isCompleted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              tr(
+                'تم فتح تطبيق الرسائل لمستلم واحد. بعد الإرسال ارجع واضغط متابعة للمستلم التالي.',
+                'Opened SMS composer for one recipient. After sending, return and continue for the next.',
+              ),
+            ),
+          ),
+        );
+      } else if (!result.isAlreadyCompleted && result.message != null) {
+        _showTestError(result.message!);
+      }
+    });
   }
 
   void toggleEmergencyContact(String id) {

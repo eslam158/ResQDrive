@@ -80,6 +80,8 @@ abstract class LocationDataSource {
 
   Future<Position> getCurrentPosition({required LocationSettings settings});
 
+  Future<Position?> getLastKnownPosition();
+
   Stream<Position> getPositionStream({required LocationSettings settings});
 }
 
@@ -102,6 +104,9 @@ class GeolocatorLocationDataSource implements LocationDataSource {
       Geolocator.getCurrentPosition(locationSettings: settings);
 
   @override
+  Future<Position?> getLastKnownPosition() => Geolocator.getLastKnownPosition();
+
+  @override
   Stream<Position> getPositionStream({required LocationSettings settings}) =>
       Geolocator.getPositionStream(locationSettings: settings);
 }
@@ -114,9 +119,10 @@ class LocationService {
   LocationService({LocationDataSource? dataSource})
       : _dataSource = dataSource ?? const GeolocatorLocationDataSource();
 
+  static const Duration defaultEmergencyTimeout = emergencyLocationTimeout;
+
   static const LocationSettings _settings = LocationSettings(
     accuracy: LocationAccuracy.high,
-    timeLimit: Duration(seconds: 15),
   );
 
   static const LocationSettings _trackingSettings = LocationSettings(
@@ -160,13 +166,28 @@ class LocationService {
     }
   }
 
-  Future<LocationResult> getCurrentLocation() async {
+  Future<LocationResult> getCurrentLocation({
+    Duration timeout = defaultEmergencyTimeout,
+    bool allowLastKnownFallback = true,
+  }) async {
+    Future<LocationResult> fallback(
+        LocationResultStatus status, String message) async {
+      if (!allowLastKnownFallback) {
+        return LocationResult(status: status, message: message);
+      }
+      final last = await _tryLastKnown(
+        reason: status,
+        reasonMessage: message,
+      );
+      return last ?? LocationResult(status: status, message: message);
+    }
+
     try {
       final serviceEnabled = await _dataSource.isLocationServiceEnabled();
       if (!serviceEnabled) {
-        return const LocationResult(
-          status: LocationResultStatus.serviceDisabled,
-          message: 'Location services are disabled.',
+        return await fallback(
+          LocationResultStatus.serviceDisabled,
+          'Location services are disabled.',
         );
       }
 
@@ -177,48 +198,122 @@ class LocationService {
 
       if (!kIsWeb) {
         if (permission == LocationPermission.denied) {
-          return const LocationResult(
-            status: LocationResultStatus.permissionDenied,
-            message: 'Location permission was denied.',
+          return await fallback(
+            LocationResultStatus.permissionDenied,
+            'Location permission was denied.',
           );
         }
         if (permission == LocationPermission.deniedForever) {
-          return const LocationResult(
-            status: LocationResultStatus.permissionPermanentlyDenied,
-            message: 'Location permission is permanently denied.',
+          return await fallback(
+            LocationResultStatus.permissionPermanentlyDenied,
+            'Location permission is permanently denied.',
           );
         }
       }
 
-      final position = await _dataSource.getCurrentPosition(
-        settings: _settings,
+      final position = await _dataSource
+          .getCurrentPosition(settings: _settings)
+          .timeout(timeout);
+      final location = LocationModel.fromPosition(
+        position,
+        source: LocationCaptureStatus.fresh,
+        capturedAt: DateTime.now(),
       );
-      final location = LocationModel.fromPosition(position);
-      if (isValidLocation(location)) _latestLocation = location;
-      return LocationResult(
-        status: LocationResultStatus.success,
-        location: location,
+      if (isValidLocation(location, maxAge: maxFreshLocationAge)) {
+        _latestLocation = location;
+        return LocationResult(
+          status: LocationResultStatus.success,
+          location: location,
+          message: describeLocationQuality(location),
+        );
+      }
+      if (allowLastKnownFallback) {
+        final last = await _tryLastKnown(
+          reason: LocationResultStatus.unavailable,
+          reasonMessage: 'Fresh GPS fix was invalid or low quality.',
+        );
+        if (last != null) return last;
+      }
+      return const LocationResult(
+        status: LocationResultStatus.unavailable,
+        message: 'Fresh GPS fix was invalid or too old/inaccurate.',
       );
     } on PermissionDeniedException catch (error) {
-      return LocationResult(
-        status: LocationResultStatus.permissionDenied,
-        message: error.message,
+      return await fallback(
+        LocationResultStatus.permissionDenied,
+        error.message ?? 'Location permission was denied.',
       );
     } on LocationServiceDisabledException catch (error) {
-      return LocationResult(
-        status: LocationResultStatus.serviceDisabled,
-        message: error.toString(),
+      return await fallback(
+        LocationResultStatus.serviceDisabled,
+        error.toString(),
       );
-    } on TimeoutException catch (_) {
+    } on TimeoutException {
+      if (allowLastKnownFallback) {
+        final last = await _tryLastKnown(
+          reason: LocationResultStatus.unavailable,
+          reasonMessage: 'Location request timed out.',
+          timedOut: true,
+        );
+        if (last != null) return last;
+      }
       return const LocationResult(
         status: LocationResultStatus.unavailable,
         message: 'Location request timed out.',
       );
     } catch (error) {
+      debugPrint('LocationService.getCurrentLocation error: $error');
+      if (allowLastKnownFallback) {
+        final last = await _tryLastKnown(
+          reason: LocationResultStatus.error,
+          reasonMessage: error.toString(),
+        );
+        if (last != null) return last;
+      }
       return LocationResult(
         status: LocationResultStatus.error,
         message: error.toString(),
       );
+    }
+  }
+
+  Future<LocationResult?> _tryLastKnown({
+    required LocationResultStatus reason,
+    required String reasonMessage,
+    bool timedOut = false,
+  }) async {
+    try {
+      final position = await _dataSource.getLastKnownPosition();
+      if (position == null) return null;
+      final location = LocationModel.fromPosition(
+        position,
+        source: timedOut
+            ? LocationCaptureStatus.timeout
+            : LocationCaptureStatus.lastKnown,
+        capturedAt: DateTime.now(),
+      );
+      if (!isValidLocation(location, maxAge: maxLastKnownLocationAge)) {
+        return null;
+      }
+      final age = location.age ?? Duration.zero;
+      final labeled = location.copyWith(
+        source: age > maxFreshLocationAge
+            ? (timedOut
+                ? LocationCaptureStatus.timeout
+                : LocationCaptureStatus.lastKnown)
+            : LocationCaptureStatus.lastKnown,
+      );
+      _latestLocation = labeled;
+      return LocationResult(
+        status: timedOut
+            ? LocationResultStatus.unavailable
+            : LocationResultStatus.success,
+        location: labeled,
+        message: '$reasonMessage ${describeLocationQuality(labeled)}'.trim(),
+      );
+    } catch (e) {
+      debugPrint('LocationService last-known fallback failed: $e');
+      return null;
     }
   }
 

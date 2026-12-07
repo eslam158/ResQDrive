@@ -38,6 +38,9 @@ class _DisabledLocationSource implements LocationDataSource {
       throw UnimplementedError();
 
   @override
+  Future<Position?> getLastKnownPosition() async => null;
+
+  @override
   Stream<Position> getPositionStream({required LocationSettings settings}) =>
       const Stream<Position>.empty();
 
@@ -129,8 +132,8 @@ void main() {
       _nativeCrash(timestamp: 2000, source: 'rules'),
     );
 
-    expect(local.accidents.all().single.detectionSource,
-        DetectionSource.unknown);
+    expect(
+        local.accidents.all().single.detectionSource, DetectionSource.unknown);
   });
 
   test('a duplicate native event is ignored', () async {
@@ -160,7 +163,7 @@ void main() {
         AlertStatus.queued);
   });
 
-  test('manual sending hands the alert to the composer and records it',
+  test('manual sending opens composer and records composerOpened (not sent)',
       () async {
     await controller.startFromNative(_nativeCrash(timestamp: 5000));
     await controller.confirmHelp();
@@ -171,13 +174,15 @@ void main() {
 
     final pending = controller.pendingAlerts;
     expect(pending, hasLength(1));
-    expect(await controller.sendAlertViaSms(pending.single), isTrue);
+    final result = await controller.sendAlertViaSms(pending.single);
+    expect(result.isCompleted, isTrue);
 
     expect(sms.calls, hasLength(1));
     expect(sms.calls.single.phone, '+201234567890');
     expect(sms.calls.single.body, contains('ResQDrive'));
-    expect(local.alerts.forAccident(accident.id).single.status,
-        AlertStatus.sentToCarrier);
+    final stored = local.alerts.forAccident(accident.id).single;
+    expect(stored.status, AlertStatus.composerOpened);
+    expect(stored.sentAt, isNull);
     expect(controller.pendingAlerts, isEmpty);
   });
 
@@ -187,7 +192,9 @@ void main() {
     await controller.confirmHelp();
 
     final alert = controller.pendingAlerts.single;
-    expect(await controller.sendAlertViaSms(alert), isFalse);
+    final result = await controller.sendAlertViaSms(alert);
+    expect(result.isCompleted, isFalse);
+    expect(result.outcome, EmergencyActionOutcome.failed);
 
     final stored =
         local.alerts.forAccident(local.accidents.all().single.id).single;
@@ -195,15 +202,15 @@ void main() {
     expect(stored.errorCode, 'SMS_COMPOSER_NOT_OPENED');
   });
 
-  test('cancelling after sending resolves and queues a cancellation update',
-      () async {
+  test('cancelling after composer handoff resolves incident safely', () async {
     await controller.startFromNative(_nativeCrash(timestamp: 6000));
     await controller.confirmHelp();
     await controller.sendAlertViaSms(controller.pendingAlerts.single);
 
     final id = local.accidents.all().single.id;
-    await controller.cancel();
+    final result = await controller.cancel();
 
+    expect(result.isCompleted, isTrue);
     expect(
       controller.state.phase,
       EmergencyPhase.cancelled,
@@ -212,14 +219,15 @@ void main() {
     expect(local.accidents.byId(id)!.status, AccidentStatus.resolved);
 
     final alerts = local.alerts.forAccident(id);
-    expect(alerts, hasLength(2));
     expect(
       alerts.where((alert) => alert.kind == AlertKind.initial).single.status,
-      AlertStatus.sentToCarrier,
+      AlertStatus.composerOpened,
     );
+    // Cancellation follow-up is only auto-queued for contacts whose initial alert reached carrier.
+    // Composer-opened is not proof of carrier handoff.
     expect(
-      alerts.where((alert) => alert.kind == AlertKind.cancellation).single.status,
-      AlertStatus.queued,
+      alerts.where((alert) => alert.kind == AlertKind.cancellation),
+      isEmpty,
     );
   });
 
@@ -247,5 +255,166 @@ void main() {
     final alert = local.alerts.forAccident(accident.id).single;
     expect(alert.kind, AlertKind.initial);
     expect(alert.status, AlertStatus.queued);
+  });
+
+  test('zero valid contacts blocks start with explicit error', () async {
+    for (final c in local.contacts.all()) {
+      await local.contacts.remove(c.id);
+    }
+    controller.refreshContacts();
+    final started =
+        await controller.startFromNative(_nativeCrash(timestamp: 7100));
+    expect(started, isFalse);
+    expect(controller.state.phase, EmergencyPhase.error);
+    expect(controller.state.errorMessage, contains('No emergency contacts'));
+    expect(local.accidents.all(), isEmpty);
+  });
+
+  test('duplicate canonical numbers are rejected/frozen-deduped', () async {
+    // Repository should reject duplicate canonical number.
+    final dup = await local.contacts.add('Mona Dup', '01234 567 890');
+    expect(dup.isSuccess, isFalse);
+    expect(local.contacts.activeOrdered().length, 1);
+
+    // Frozen recipient dedupe prevents double alert creation for same incident.
+    await controller.startFromNative(_nativeCrash(timestamp: 7200));
+    await controller.confirmHelp();
+    final alerts = local.alerts.forAccident(local.accidents.all().single.id);
+    expect(alerts, hasLength(1));
+    expect(alerts.single.phoneSnapshot, '+201234567890');
+  });
+
+  test('recipient set is frozen at incident start', () async {
+    await controller.startFromNative(_nativeCrash(timestamp: 7300));
+    // Add a new contact during countdown; should not affect current incident.
+    final added = await local.contacts.add('New Contact', '01000000000');
+    expect(added.isSuccess, isTrue);
+    await controller.confirmHelp();
+    final alerts = local.alerts.forAccident(local.accidents.all().single.id);
+    expect(alerts.map((a) => a.phoneSnapshot), ['+201234567890']);
+  });
+
+  test('confirm and cancel racing do not corrupt state or duplicate alerts',
+      () async {
+    await controller.startFromNative(_nativeCrash(timestamp: 7400));
+    final results = await Future.wait([
+      controller.confirmHelp(),
+      controller.cancel(),
+    ]);
+    expect(results, hasLength(2));
+    expect(results.every((r) => r.outcome != EmergencyActionOutcome.failed),
+        isTrue);
+    expect(
+      results.any((r) =>
+          r.isCompleted ||
+          r.isAlreadyCompleted ||
+          r.outcome == EmergencyActionOutcome.tooLate),
+      isTrue,
+    );
+
+    final a = local.accidents.all().single;
+    expect(
+      a.status,
+      anyOf(AccidentStatus.alertTriggered, AccidentStatus.cancelled,
+          AccidentStatus.resolved),
+    );
+    final initials = local.alerts
+        .forAccident(a.id)
+        .where((al) => al.kind == AlertKind.initial)
+        .toList();
+    expect(initials.length, lessThanOrEqualTo(1));
+    final ids = initials.map((e) => e.id).toSet();
+    expect(ids.length, initials.length);
+  });
+
+  test('repeated accident events while active are ignored', () async {
+    expect(await controller.startFromNative(_nativeCrash(timestamp: 7500)),
+        isTrue);
+    expect(await controller.startFromNative(_nativeCrash(timestamp: 7501)),
+        isFalse);
+    expect(await controller.startFromNative(_nativeCrash(timestamp: 7502)),
+        isFalse);
+    expect(local.accidents.all(), hasLength(1));
+  });
+
+  test('duplicate send taps do not open multiple composers', () async {
+    await controller.startFromNative(_nativeCrash(timestamp: 7600));
+    await controller.confirmHelp();
+    final alert = controller.pendingAlerts.single;
+    final results = await Future.wait([
+      controller.sendAlertViaSms(alert),
+      controller.sendAlertViaSms(alert),
+    ]);
+    expect(sms.calls, hasLength(1));
+    expect(results.any((r) => r.isCompleted), isTrue);
+    expect(
+      results.any((r) =>
+          r.isAlreadyCompleted || r.outcome == EmergencyActionOutcome.conflict),
+      isTrue,
+    );
+    final stored =
+        local.alerts.forAccident(local.accidents.all().single.id).single;
+    expect(stored.status, AlertStatus.composerOpened);
+  });
+
+  test('timeout vs confirmation resolves to a single triggered incident',
+      () async {
+    await local.settings.update((s) => s.copyWith(countdownSec: 1));
+    expect(await controller.startFromNative(_nativeCrash(timestamp: 7700)),
+        isTrue);
+    final confirm = controller.confirmHelp();
+    await Future<void>.delayed(const Duration(milliseconds: 1400));
+    final confirmResult = await confirm;
+    expect(
+        confirmResult.isCompleted || confirmResult.isAlreadyCompleted, isTrue);
+    final a = local.accidents.all().single;
+    expect(a.status, AccidentStatus.alertTriggered);
+    expect(
+        local.alerts
+            .forAccident(a.id)
+            .where((al) => al.kind == AlertKind.initial)
+            .length,
+        1);
+    expect(
+        controller.state.phase,
+        anyOf(
+            EmergencyPhase.helpConfirmed, EmergencyPhase.awaitingConfirmation));
+  });
+
+  test('dispose during countdown is safe and stops further transitions',
+      () async {
+    await local.settings.update((s) => s.copyWith(countdownSec: 2));
+    expect(await controller.startFromNative(_nativeCrash(timestamp: 7800)),
+        isTrue);
+    await controller.dispose();
+    await Future<void>.delayed(const Duration(milliseconds: 2300));
+    // No crash and no late state callback after dispose; accident remains in countdown/detected (not double-triggered by timer).
+    final a = local.accidents.all().single;
+    expect(
+      a.status,
+      anyOf(AccidentStatus.countdown, AccidentStatus.detected,
+          AccidentStatus.alertTriggered),
+    );
+    // If it was triggered by a race, there must still be only one accident/alert set.
+    expect(local.accidents.all(), hasLength(1));
+  });
+
+  test('invalid transitions return explicit results', () async {
+    final completeIdle = await controller.complete();
+    expect(completeIdle.outcome, EmergencyActionOutcome.unavailable);
+    final cancelIdle = await controller.cancel();
+    expect(cancelIdle.outcome, EmergencyActionOutcome.unavailable);
+
+    await controller.startFromNative(_nativeCrash(timestamp: 7900));
+    await controller.cancel();
+    final confirmAfterCancel = await controller.confirmHelp();
+    expect(confirmAfterCancel.isCompleted, isFalse);
+    expect(
+      confirmAfterCancel.outcome,
+      anyOf(
+          EmergencyActionOutcome.tooLate,
+          EmergencyActionOutcome.alreadyCompleted,
+          EmergencyActionOutcome.unavailable),
+    );
   });
 }

@@ -6,6 +6,15 @@ part 'emergency_contact.g.dart';
 
 const Object _unset = Object();
 
+/// Recipient consent for receiving emergency notifications.
+/// Adding a number does NOT imply consent.
+enum EmergencyRecipientConsentStatus {
+  pending,
+  confirmed,
+  withdrawn,
+  unreachable,
+}
+
 /// An emergency contact (typeId 2, key = `id`).
 ///
 /// `phoneE164` is unique (enforced by the repository); `phoneDisplay` keeps
@@ -23,6 +32,10 @@ class EmergencyContact {
     int? createdAt,
     int? updatedAt,
     this.deletedAt,
+    this.consentStatus = EmergencyRecipientConsentStatus.pending,
+    this.consentUpdatedAtMs,
+    this.consentSource,
+    this.consentNotes,
   })  : createdAt = createdAt ?? nowMs(),
         updatedAt = updatedAt ?? nowMs();
 
@@ -59,7 +72,24 @@ class EmergencyContact {
   @HiveField(9)
   final int? deletedAt;
 
+  /// Recipient-side consent status. Default is pending (no implicit consent).
+  @HiveField(10)
+  final EmergencyRecipientConsentStatus consentStatus;
+
+  @HiveField(11)
+  final int? consentUpdatedAtMs;
+
+  /// How consent was obtained/withdrawn (e.g. verbal, in_person, message_reply).
+  @HiveField(12)
+  final String? consentSource;
+
+  /// Free-form operator note; avoid sensitive data.
+  @HiveField(13)
+  final String? consentNotes;
+
   bool get isDeleted => deletedAt != null;
+  bool get hasConfirmedConsent =>
+      consentStatus == EmergencyRecipientConsentStatus.confirmed;
 
   EmergencyContact copyWith({
     String? id,
@@ -72,6 +102,10 @@ class EmergencyContact {
     int? createdAt,
     int? updatedAt,
     Object? deletedAt = _unset,
+    EmergencyRecipientConsentStatus? consentStatus,
+    Object? consentUpdatedAtMs = _unset,
+    Object? consentSource = _unset,
+    Object? consentNotes = _unset,
   }) =>
       EmergencyContact(
         id: id ?? this.id,
@@ -87,6 +121,15 @@ class EmergencyContact {
         updatedAt: updatedAt ?? this.updatedAt,
         deletedAt:
             identical(deletedAt, _unset) ? this.deletedAt : deletedAt as int?,
+        consentStatus: consentStatus ?? this.consentStatus,
+        consentUpdatedAtMs: identical(consentUpdatedAtMs, _unset)
+            ? this.consentUpdatedAtMs
+            : consentUpdatedAtMs as int?,
+        consentSource: identical(consentSource, _unset)
+            ? this.consentSource
+            : consentSource as String?,
+        consentNotes: identical(consentNotes, _unset)
+            ? this.consentNotes
+            : consentNotes as String?,
       );
 }
-

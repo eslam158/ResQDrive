@@ -121,7 +121,7 @@ class HiveContactsRepository implements ContactsRepository {
         return Result<EmergencyContact>.failure(
           const ResultError(
             ResultErrorCode.invalidPhone,
-            'Enter a valid Egyptian mobile number.',
+            'Enter a valid phone number (Egyptian mobile or international +country code).',
           ),
         );
       }
@@ -150,9 +150,8 @@ class HiveContactsRepository implements ContactsRepository {
         name: cleanName,
         phoneE164: phone,
         phoneDisplay: rawPhone,
-        priority: live.isEmpty
-            ? 1
-            : live.map((c) => c.priority).reduce(math.max) + 1,
+        priority:
+            live.isEmpty ? 1 : live.map((c) => c.priority).reduce(math.max) + 1,
         isActive: true,
         relationship: _cleanRelationship(relationship),
         createdAt: now,
@@ -184,7 +183,7 @@ class HiveContactsRepository implements ContactsRepository {
         return Result<void>.failure(
           const ResultError(
             ResultErrorCode.invalidPhone,
-            'Enter a valid Egyptian mobile number.',
+            'Enter a valid phone number (Egyptian mobile or international +country code).',
           ),
         );
       }
@@ -215,8 +214,9 @@ class HiveContactsRepository implements ContactsRepository {
         existing.copyWith(
           name: cleanName,
           phoneE164: phone,
-          phoneDisplay:
-              contact.phoneDisplay.isEmpty ? contact.phoneE164 : contact.phoneDisplay,
+          phoneDisplay: contact.phoneDisplay.isEmpty
+              ? contact.phoneE164
+              : contact.phoneDisplay,
           isActive: contact.isActive,
           relationship: _cleanRelationship(contact.relationship),
           updatedAt: nowMs(),
@@ -259,7 +259,9 @@ class HiveContactsRepository implements ContactsRepository {
         }
       }
 
-      final remaining = _liveContacts().where((c) => !seen.contains(c.id)).toList()
+      final remaining = _liveContacts()
+          .where((c) => !seen.contains(c.id))
+          .toList()
         ..sort(_byPriority);
       final orderedIds = <String>[
         ...idsInPriorityOrder,

@@ -31,8 +31,8 @@ enum TripStatus {
 
   final int code;
 
-  static TripStatus fromCode(int? code) =>
-      values.firstWhere((v) => v.code == code, orElse: () => TripStatus.unknown);
+  static TripStatus fromCode(int? code) => values
+      .firstWhere((v) => v.code == code, orElse: () => TripStatus.unknown);
 }
 
 @HiveType(typeId: 21)
@@ -50,8 +50,8 @@ enum EventClass {
 
   final int code;
 
-  static EventClass fromCode(int? code) =>
-      values.firstWhere((v) => v.code == code, orElse: () => EventClass.unknown);
+  static EventClass fromCode(int? code) => values
+      .firstWhere((v) => v.code == code, orElse: () => EventClass.unknown);
 }
 
 @HiveType(typeId: 22)
@@ -247,7 +247,10 @@ enum AlertStatus {
   @HiveField(6)
   cancelled(6),
   @HiveField(7)
-  abandoned(7);
+  abandoned(7),
+  // Append-only: composer was opened; user confirmation/send not verified.
+  @HiveField(8)
+  composerOpened(8);
 
   const AlertStatus(this.code);
 
@@ -292,4 +295,3 @@ enum LogLevel {
   static LogLevel fromCode(int? code) =>
       values.firstWhere((v) => v.code == code, orElse: () => LogLevel.info);
 }
-

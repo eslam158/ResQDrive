@@ -1,67 +1,178 @@
 import '../data/data.dart';
 
+class EmergencyMessageMetrics {
+  const EmergencyMessageMetrics({
+    required this.encoding,
+    required this.segmentCount,
+    required this.length,
+  });
+
+  final String encoding; // gsm-7 or ucs-2
+  final int segmentCount;
+  final int length;
+
+  bool get isMultiSegment => segmentCount > 1;
+}
+
 /// Builds the text handed to every emergency contact.
 ///
-/// The message is intentionally self-contained (reference code, time and a map
-/// link) because it has to make sense even if the recipient only ever sees this
-/// single SMS.
+/// The message is intentionally self-contained and must not claim actions that
+/// did not happen (no auto-contacted emergency services, no auto-sent SMS).
 class EmergencyMessageBuilder {
   const EmergencyMessageBuilder({this.languageCode = 'ar'});
 
   final String languageCode;
 
-  bool get _isArabic => languageCode == 'ar';
+  bool get _isArabic => languageCode.toLowerCase().startsWith('ar');
+
+  static const int maxRecommendedSegments = 2;
 
   String build({
     required Accident accident,
     required List<EmergencyContact> contacts,
     String? note,
+    String? callbackNumber,
+    String? userName,
+    bool includeLocationLink = true,
+  }) {
+    final full = _buildCore(
+      accident: accident,
+      note: note,
+      callbackNumber: callbackNumber,
+      userName: userName,
+      includeLocationLink: includeLocationLink,
+      compact: false,
+    );
+    final metrics = estimateSms(full);
+    if (metrics.segmentCount <= maxRecommendedSegments) return full;
+    return _buildCore(
+      accident: accident,
+      note: note,
+      callbackNumber: callbackNumber,
+      userName: userName,
+      includeLocationLink: includeLocationLink,
+      compact: true,
+    );
+  }
+
+  String _buildCore({
+    required Accident accident,
+    required String? note,
+    required String? callbackNumber,
+    required String? userName,
+    required bool includeLocationLink,
+    required bool compact,
   }) {
     final when = _formatDateTime(accident.detectedAt);
-    final mapsUrl = _mapsUrl(accident);
-    final buffer = StringBuffer();
-
-    buffer.writeln(
-      _isArabic
-          ? '🚨 تنبيه طوارئ من ResQDrive (Risk Drive)'
-          : '🚨 ResQDrive (Risk Drive) emergency alert',
-    );
-    buffer.writeln();
+    final mapsUrl = includeLocationLink ? _mapsUrl(accident) : null;
+    final safeNote = _sanitizeInline(note, maxLength: 120);
+    final safeName = _sanitizeInline(userName, maxLength: 40);
+    final safeCallback = _sanitizePhone(callbackNumber);
 
     if (_isArabic) {
-      buffer.writeln('احتمال تعرض صاحب هذا الهاتف لحادث مروري.');
-      buffer.writeln('الرمز: ${accident.referenceCode}');
-      buffer.writeln('الوقت: $when');
-      if (mapsUrl != null) {
-        buffer.writeln('الموقع: $mapsUrl');
-      } else {
-        buffer.writeln('الموقع: غير متاح حاليًا.');
+      final ar = StringBuffer();
+      ar.writeln(
+          'ResQDrive: \u062A\u0646\u0628\u064A\u0647 \u0637\u0648\u0627\u0631\u0626');
+      if (safeName != null) {
+        ar.writeln('\u0627\u0644\u0627\u0633\u0645: $safeName');
       }
+      ar.writeln(compact
+          ? '\u0627\u0634\u062A\u0628\u0627\u0647 \u062D\u0627\u062F\u062B \u0637\u0631\u064A\u0642. \u0645\u0631\u062C\u0639: ${accident.referenceCode}'
+          : '\u0642\u062F \u064A\u0643\u0648\u0646 \u0635\u0627\u062D\u0628 \u0647\u0630\u0627 \u0627\u0644\u0647\u0627\u062A\u0641 \u062A\u0639\u0631\u0636 \u0644\u062D\u0627\u062F\u062B \u0637\u0631\u064A\u0642.');
+      if (!compact) {
+        ar.writeln(
+            '\u0627\u0644\u0645\u0631\u062C\u0639: ${accident.referenceCode}');
+      }
+      ar.writeln('\u0627\u0644\u0648\u0642\u062A: $when');
+      if (mapsUrl != null) {
+        ar.writeln('\u0627\u0644\u0645\u0648\u0642\u0639: $mapsUrl');
+      } else {
+        ar.writeln(
+            '\u0627\u0644\u0645\u0648\u0642\u0639: \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u062D\u0627\u0644\u064A\u0627\u064B.');
+      }
+      if (safeCallback != null) {
+        ar.writeln('\u0644\u0644\u0627\u062A\u0635\u0627\u0644: $safeCallback');
+      }
+      if (safeNote != null) {
+        ar.writeln('\u0645\u0644\u0627\u062D\u0638\u0629: $safeNote');
+      }
+      ar.writeln(compact
+          ? '\u064A\u0631\u062C\u0649 \u0627\u0644\u062A\u0648\u0627\u0635\u0644 \u0623\u0648 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u0627\u0644\u0625\u0633\u0639\u0627\u0641.'
+          : '\u064A\u0631\u062C\u0649 \u0627\u0644\u062A\u0648\u0627\u0635\u0644 \u0641\u0648\u0631\u0627\u064B \u0623\u0648 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u062E\u062F\u0645\u0627\u062A \u0627\u0644\u0637\u0648\u0627\u0631\u0626 \u0625\u0630\u0627 \u0623\u0645\u0643\u0646.');
+      return ar.toString().trim();
+    }
+
+    final b = StringBuffer();
+    b.writeln('ResQDrive emergency alert');
+    if (safeName != null) {
+      b.writeln('Person: $safeName');
+    }
+    b.writeln(compact
+        ? 'Possible road accident. Ref: ${accident.referenceCode}'
+        : 'The owner of this phone may have been in a road accident.');
+    if (!compact) {
+      b.writeln('Ref: ${accident.referenceCode}');
+    }
+    b.writeln('Time: $when');
+    if (mapsUrl != null) {
+      b.writeln('Location: $mapsUrl');
     } else {
-      buffer.writeln('The owner of this phone may have been in a road accident.');
-      buffer.writeln('Reference: ${accident.referenceCode}');
-      buffer.writeln('Time: $when');
-      if (mapsUrl != null) {
-        buffer.writeln('Location: $mapsUrl');
-      } else {
-        buffer.writeln('Location: currently unavailable.');
-      }
+      b.writeln('Location: unavailable.');
     }
-
-    final trimmedNote = note?.trim();
-    if (trimmedNote != null && trimmedNote.isNotEmpty) {
-      buffer.writeln();
-      buffer.writeln(_isArabic ? 'ملاحظة: $trimmedNote' : 'Note: $trimmedNote');
+    if (safeCallback != null) {
+      b.writeln('Callback: $safeCallback');
     }
+    if (safeNote != null) {
+      b.writeln('Note: $safeNote');
+    }
+    b.writeln(compact
+        ? 'Please call back or contact emergency services.'
+        : 'Please call back or contact emergency services if you can.');
+    return b.toString().trim();
+  }
 
-    buffer.writeln();
-    buffer.writeln(
-      _isArabic
-          ? 'يرجى التواصل فورًا أو إبلاغ الطوارئ.'
-          : 'Please contact immediately or call emergency services.',
-    );
+  static EmergencyMessageMetrics estimateSms(String message) {
+    final isGsm = _isGsm7(message);
+    if (isGsm) {
+      final units = _gsmSeptetUnits(message);
+      const single = 160;
+      const concat = 153;
+      final segments = units <= single ? 1 : ((units + concat - 1) ~/ concat);
+      return EmergencyMessageMetrics(
+          encoding: 'gsm-7',
+          segmentCount: segments,
+          length: message.runes.length);
+    }
+    final length = message.runes.length;
+    const single = 70;
+    const concat = 67;
+    final segments = length <= single ? 1 : ((length + concat - 1) ~/ concat);
+    return EmergencyMessageMetrics(
+        encoding: 'ucs-2', segmentCount: segments, length: length);
+  }
 
-    return buffer.toString().trim();
+  static bool _isGsm7(String text) {
+    // Conservative: Arabic/emoji/non-basic chars => UCS-2.
+    const basic =
+        "@?\$???????\n??\r???_????????????? !\"#?%&'()*+,-./0123456789:;<=>?"
+        "?ABCDEFGHIJKLMNOPQRSTUVWXYZ??????abcdefghijklmnopqrstuvwxyz?????";
+    const ext = "^{}\\[~]|?";
+    for (final rune in text.runes) {
+      final ch = String.fromCharCode(rune);
+      if (basic.contains(ch) || ext.contains(ch)) continue;
+      return false;
+    }
+    return true;
+  }
+
+  static int _gsmSeptetUnits(String text) {
+    const ext = "^{}\\[~]|?";
+    var units = 0;
+    for (final rune in text.runes) {
+      final ch = String.fromCharCode(rune);
+      units += ext.contains(ch) ? 2 : 1;
+    }
+    return units;
   }
 
   static String _formatDateTime(int ms) {
@@ -75,7 +186,33 @@ class EmergencyMessageBuilder {
     final lat = accident.lat;
     final lng = accident.lng;
     if (lat == null || lng == null) return null;
+    if (!lat.isFinite || !lng.isFinite) return null;
     if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
-    return 'https://maps.google.com/?q=$lat,$lng';
+    if (lat == 0 && lng == 0) return null;
+    final latS = lat.toStringAsFixed(6);
+    final lngS = lng.toStringAsFixed(6);
+    return 'https://maps.google.com/?q=$latS,$lngS';
+  }
+
+  static String? _sanitizeInline(String? value, {required int maxLength}) {
+    if (value == null) return null;
+    final cleaned = value
+        .replaceAll(RegExp(r'[\x00-\x1F\x7F]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (cleaned.isEmpty) return null;
+    // Remove emoji/other non-BMP where possible by keeping BMP chars for SMS safety.
+    final bmp = String.fromCharCodes(cleaned.runes.where((r) => r <= 0xFFFF));
+    final safe = bmp.trim().isEmpty ? cleaned : bmp.trim();
+    if (safe.length <= maxLength) return safe;
+    return '${safe.substring(0, maxLength - 1).trimRight()}...';
+  }
+
+  static String? _sanitizePhone(String? value) {
+    if (value == null) return null;
+    final cleaned = value.trim();
+    if (cleaned.isEmpty) return null;
+    final ok = RegExp(r'^\+?[0-9][0-9\s\-]{6,18}$').hasMatch(cleaned);
+    return ok ? cleaned : null;
   }
 }

@@ -48,7 +48,12 @@ abstract interface class AlertRepository {
   /// wins.
   Future<bool> claimForSending(String alertId);
 
-  /// Records that the phone handed the message to the network.
+  /// Records that the SMS composer was opened for a user-confirmed handoff.
+  /// This does NOT mean the message was sent or delivered.
+  Future<void> markComposerOpened(String id);
+
+  /// Records that the phone/network reported the message as sent to carrier.
+  /// Only used when the platform provides real send evidence (not composer flow).
   Future<void> markSent(String id);
 
   /// Records a delivery report. Only `delivered` promises actual delivery.
@@ -293,7 +298,40 @@ class HiveAlertRepository implements AlertRepository {
     });
   }
 
-  /// Records that the phone handed the message to the network.
+  /// Records that the SMS composer was opened for a user-confirmed handoff.
+  @override
+  Future<void> markComposerOpened(String id) {
+    return _queue.run(() async {
+      final alert = _box.get(id);
+      if (alert == null || alert.isDeleted) return;
+      if (alert.status == AlertStatus.cancelled ||
+          alert.status == AlertStatus.abandoned) {
+        return;
+      }
+      if (alert.status == AlertStatus.delivered ||
+          alert.status == AlertStatus.sentToCarrier ||
+          alert.status == AlertStatus.composerOpened) {
+        return;
+      }
+      final now = nowMs();
+      await _box.put(
+        id,
+        alert.copyWith(
+          status: AlertStatus.composerOpened,
+          sentAt: null,
+          lastAttemptAt: alert.lastAttemptAt ?? now,
+          nextRetryAt: null,
+          errorCode: null,
+          errorMessage: null,
+          updatedAt: now,
+        ),
+      );
+      await _refreshSummary(alert.accidentId, now);
+      _onChanged?.call();
+    });
+  }
+
+  /// Records that the phone/network reported the message as sent to carrier.
   @override
   Future<void> markSent(String id) {
     return _queue.run(() async {
@@ -582,6 +620,7 @@ class HiveAlertRepository implements AlertRepository {
 
     var sent = 0;
     var pending = 0;
+    var handedOff = 0;
     var abandoned = 0;
     for (final alert in initial) {
       switch (alert.status) {
@@ -592,6 +631,9 @@ class HiveAlertRepository implements AlertRepository {
         case AlertStatus.sending:
         case AlertStatus.failed:
           pending++;
+        case AlertStatus.composerOpened:
+          // User-confirmed handoff only; delivery is unverified.
+          handedOff++;
         case AlertStatus.abandoned:
         case AlertStatus.unknown:
           abandoned++;
@@ -602,7 +644,13 @@ class HiveAlertRepository implements AlertRepository {
     }
 
     if (pending > 0) {
-      return sent > 0 ? AlertSummary.partial : AlertSummary.pending;
+      return (sent > 0 || handedOff > 0)
+          ? AlertSummary.partial
+          : AlertSummary.pending;
+    }
+    if (handedOff > 0) {
+      // Composer was opened but send/delivery was not verified.
+      return AlertSummary.partial;
     }
     if (sent > 0) {
       return sent == initial.length ? AlertSummary.sent : AlertSummary.partial;

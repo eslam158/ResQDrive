@@ -1,48 +1,57 @@
-/// Normalizes phone numbers to E.164 so duplicate contacts and SMS failures
-/// caused by formatting differences are impossible (docs/01 §4).
+/// Normalizes phone numbers to a canonical form for dedupe/storage.
 ///
-/// Supported inputs (Egyptian mobiles only):
+/// Existing Egyptian mobile shortcuts remain supported for backward compatibility:
 /// * `01200000000`            -> `+201200000000`
 /// * `+20 120 000 0000`       -> `+201200000000`
 /// * `0020 120 000 0000`      -> `+201200000000`
-/// * `0120-000-0000`          -> `+201200000000`
-/// * Arabic-Indic digits      -> converted to ASCII first
 ///
-/// The result is always `+20` followed by one of the mobile prefixes
-/// `10`, `11`, `12`, `15` and eight more digits.
+/// International numbers are accepted when they can be normalized to a
+/// conservative E.164 form (`+` + country code + subscriber, 8..15 digits).
+/// This does NOT prove the recipient consented or that the number is reachable.
 class PhoneNormalizer {
   PhoneNormalizer._();
 
   static final RegExp _egyptianMobile = RegExp(r'^\+20(10|11|12|15)\d{8}$');
+  static final RegExp _e164 = RegExp(r'^\+[1-9]\d{7,14}$');
 
-  /// Returns the E.164 value, or `null` when the input is not a valid
-  /// Egyptian mobile number.
+  /// Returns canonical phone value, or `null` when invalid/unsupported.
   static String? normalize(String raw) {
-    var value = _toAsciiDigits(raw).trim();
-    if (value.isEmpty) return null;
+    final input = _toAsciiDigits(raw).trim();
+    if (input.isEmpty) return null;
 
-    // Keep at most one leading '+', then strip every separator.
-    final hasPlus = value.startsWith('+');
-    value = value.replaceAll(RegExp(r'[^0-9]'), '');
-    if (value.isEmpty) return null;
+    final hasPlus = input.startsWith('+');
+    final digits = input.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.isEmpty) return null;
 
-    String? national;
-    if (hasPlus) {
-      national = _stripEgyptianCountryCode(value);
-    } else if (value.startsWith('00')) {
-      national = _stripEgyptianCountryCode(value.substring(2));
-    } else if (value.startsWith('20') && value.length >= 12) {
-      national = _stripEgyptianCountryCode(value);
-    } else if (value.startsWith('0') && value.length == 11) {
-      national = value.substring(1);
-    } else if (value.length == 10) {
-      // User typed the national number without the leading zero.
-      national = value;
+    // Preserve existing Egyptian local/00 formats.
+    if (!hasPlus) {
+      if (digits.startsWith('00')) {
+        final intl = '+${digits.substring(2)}';
+        final egyptian = _normalizeEgyptianIntlCandidate(intl);
+        if (_egyptianMobile.hasMatch(egyptian)) return egyptian;
+        return _e164.hasMatch(intl) ? intl : null;
+      }
+      if (digits.startsWith('20') && digits.length >= 12) {
+        final candidate = _normalizeEgyptianIntlCandidate('+$digits');
+        if (_egyptianMobile.hasMatch(candidate)) return candidate;
+      }
+      if (digits.startsWith('0') && digits.length == 11) {
+        final e164 = '+20${digits.substring(1)}';
+        return _egyptianMobile.hasMatch(e164) ? e164 : null;
+      }
+      if (digits.length == 10 &&
+          RegExp(r'^(10|11|12|15)\d{8}$').hasMatch(digits)) {
+        final e164 = '+20$digits';
+        return _egyptianMobile.hasMatch(e164) ? e164 : null;
+      }
+      // No country code and not a known Egyptian local mobile: reject.
+      return null;
     }
 
-    if (national == null || national.length != 10) return null;
-    final e164 = '+20$national';
-    return _egyptianMobile.hasMatch(e164) ? e164 : null;
+    final candidate = '+$digits';
+    final egyptian = _normalizeEgyptianIntlCandidate(candidate);
+    if (_egyptianMobile.hasMatch(egyptian)) return egyptian;
+    return _e164.hasMatch(candidate) ? candidate : null;
   }
 
   /// Like [normalize] but throws [PhoneFormatException] on invalid input.
@@ -53,6 +62,14 @@ class PhoneNormalizer {
   }
 
   static bool isValid(String raw) => normalize(raw) != null;
+
+  static String _normalizeEgyptianIntlCandidate(String candidate) {
+    if (!candidate.startsWith('+20')) return candidate;
+    final digits = candidate.substring(1); // remove +
+    final national = _stripEgyptianCountryCode(digits);
+    if (national == null) return candidate;
+    return '+20$national';
+  }
 
   /// Returns the 10-digit national part, or `null` when the country code is
   /// not Egypt or the length is impossible.
@@ -70,11 +87,11 @@ class PhoneNormalizer {
   static String _toAsciiDigits(String input) {
     final buffer = StringBuffer();
     for (final rune in input.runes) {
-      // Arabic-Indic ٠..٩
+      // Arabic-Indic
       if (rune >= 0x0660 && rune <= 0x0669) {
         buffer.writeCharCode(0x30 + (rune - 0x0660));
       }
-      // Extended Arabic-Indic ۰..۹
+      // Extended Arabic-Indic
       else if (rune >= 0x06F0 && rune <= 0x06F9) {
         buffer.writeCharCode(0x30 + (rune - 0x06F0));
       } else {
@@ -88,10 +105,10 @@ class PhoneNormalizer {
 /// Thrown for invalid phone numbers.
 ///
 /// The message deliberately does not include the raw phone number: phone
-/// numbers are personal data and must never be logged (docs/06 §8).
+/// numbers are personal data and must never be logged.
 class PhoneFormatException implements Exception {
   const PhoneFormatException();
 
   @override
-  String toString() => 'PhoneFormatException: not a valid Egyptian mobile number';
+  String toString() => 'PhoneFormatException: invalid phone number format';
 }
