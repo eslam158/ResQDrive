@@ -24,6 +24,7 @@ class MonitoringService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            setEnabled(this, false)        // user pressed Stop: do not restart after boot
             stopSelf()
             return START_NOT_STICKY
         }
@@ -38,6 +39,7 @@ class MonitoringService : Service() {
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val gate = intent?.getBooleanExtra(EXTRA_SPEED_GATE, true) ?: prefs.getBoolean(EXTRA_SPEED_GATE, true)
         prefs.edit().putBoolean(EXTRA_SPEED_GATE, gate).apply()
+        if (intent != null) setEnabled(this, true)   // explicit start (app or boot), remember it
 
         MonitoringHost.get(this).start(gate)
         return START_STICKY
@@ -98,7 +100,8 @@ class MonitoringService : Service() {
     companion object {
         const val ACTION_STOP = "com.example.resqdrive.STOP"
         const val EXTRA_SPEED_GATE = "speedGate"
-        private const val PREFS = "resqdrive_prefs"
+        const val KEY_ENABLED = "monitoringEnabled"
+        const val PREFS = "resqdrive_prefs"
         private const val CHANNEL_ID = "resq_monitoring"
         private const val NOTIF_ID = 1001
 
@@ -107,7 +110,13 @@ class MonitoringService : Service() {
             ContextCompat.startForegroundService(context, i)
         }
 
+        private fun setEnabled(context: Context, enabled: Boolean) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_ENABLED, enabled).apply()
+        }
+
         fun stop(context: Context) {
+            setEnabled(context, false)
             context.stopService(Intent(context, MonitoringService::class.java))
         }
     }

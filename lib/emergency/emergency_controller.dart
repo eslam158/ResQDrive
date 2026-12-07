@@ -10,6 +10,7 @@ import 'emergency_message_builder.dart';
 import 'location_model.dart';
 import 'location_service.dart';
 import 'sms_launcher.dart';
+import 'sms_sender.dart';
 
 const Object _notSet = Object();
 
@@ -171,11 +172,13 @@ class EmergencyController {
     required this.localData,
     LocationService? locationService,
     SmsLauncher? smsLauncher,
+    SmsSender? smsSender,
     NativeBridge? nativeBridge,
     EmergencyMessageBuilder? messageBuilder,
     this.onStateChanged,
   })  : locationService = locationService ?? LocationService(),
         smsLauncher = smsLauncher ?? const UrlLauncherSmsLauncher(),
+        smsSender = smsSender ?? const NativeSmsSender(),
         nativeBridge = nativeBridge ?? NativeBridge.instance,
         _messageBuilder = messageBuilder {
     final active = localData.contacts.activeOrdered();
@@ -189,6 +192,7 @@ class EmergencyController {
   final LocalData localData;
   final LocationService locationService;
   final SmsLauncher smsLauncher;
+  final SmsSender smsSender;
   final NativeBridge nativeBridge;
   final EmergencyMessageBuilder? _messageBuilder;
   final void Function(EmergencyUiState state)? onStateChanged;
@@ -1169,6 +1173,8 @@ class EmergencyController {
     );
     if (_simulated) {
       await SimulatedAlertSender(localData.alerts).send(created);
+    } else {
+      await _autoSendViaSms(created);
     }
     await localData.alerts.refreshAlertSummary(id);
 
@@ -1200,8 +1206,52 @@ class EmergencyController {
     );
     if (_simulated) {
       await SimulatedAlertSender(localData.alerts).send(created);
+    } else {
+      await _autoSendViaSms(created);
     }
     await localData.alerts.refreshAlertSummary(accident.id);
+  }
+
+  /// Sends queued alerts in the background when SEND_SMS is granted.
+  /// Without the permission nothing changes: alerts stay queued and the user
+  /// uses the SMS composer buttons as before. A failed send is marked failed
+  /// (so the composer buttons still work). Success is recorded as
+  /// sentToCarrier, never as delivered.
+  Future<void> _autoSendViaSms(List<EmergencyAlert> alerts) async {
+    if (alerts.isEmpty) return;
+    try {
+      if (!await smsSender.hasPermission()) return;
+    } catch (_) {
+      return;
+    }
+    for (final alert in alerts) {
+      if (alert.channel != AlertChannel.sms) continue;
+      try {
+        final claimed = await localData.alerts.claimForSending(alert.id);
+        if (!claimed) continue;
+        final result = await smsSender.send(
+          phone: alert.phoneSnapshot,
+          body: alert.message,
+        );
+        if (result.status == SmsSendStatus.sent) {
+          await localData.alerts.markSent(alert.id);
+        } else {
+          await localData.alerts.markFailed(
+            alert.id,
+            code: 'SMS_AUTO_SEND_${result.code ?? 'FAILED'}',
+            message: 'Automatic SMS failed. Use the SMS app button.',
+          );
+        }
+      } catch (e) {
+        try {
+          await localData.alerts.markFailed(
+            alert.id,
+            code: 'SMS_AUTO_SEND_EXCEPTION',
+            message: e.toString(),
+          );
+        } catch (_) {}
+      }
+    }
   }
 
   Future<void> _captureLocation(String accidentId) async {

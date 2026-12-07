@@ -8,6 +8,7 @@ import androidx.core.content.ContextCompat
 import com.example.risk_drive.bridge.EventBus
 import com.example.risk_drive.service.MonitoringHost
 import com.example.risk_drive.service.MonitoringService
+import com.example.risk_drive.sms.SmsSender
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -65,6 +66,21 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        // ---- SMS: Flutter -> Kotlin ----
+        MethodChannel(messenger, SMS_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "hasPermission" -> result.success(SmsSender.hasPermission(this))
+                "send" -> {
+                    val phone = call.argument<String>("phone") ?: ""
+                    val body = call.argument<String>("body") ?: ""
+                    SmsSender.send(this, phone, body) { ok, code ->
+                        result.success(mapOf("ok" to ok, "code" to code))
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+
         // ---- events: Kotlin -> Flutter ----
         EventChannel(messenger, EVENT_CHANNEL).setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
@@ -84,6 +100,7 @@ class MainActivity : FlutterActivity() {
             Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION
         )
+        list += Manifest.permission.SEND_SMS   // optional: without it alerts fall back to the SMS composer
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             list += Manifest.permission.ACTIVITY_RECOGNITION   // lets Google tell us "IN_VEHICLE"
         }
@@ -115,6 +132,7 @@ class MainActivity : FlutterActivity() {
     companion object {
         const val CONTROL_CHANNEL = "resqdrive/control"
         const val EVENT_CHANNEL = "resqdrive/events"
+        const val SMS_CHANNEL = "resqdrive/sms"
         private const val PERMISSION_REQUEST = 1001
     }
 }
