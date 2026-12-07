@@ -37,13 +37,19 @@ class AppSettingsAdapter extends TypeAdapter<AppSettings> {
       debugLogging: fields[13] == null ? false : fields[13] as bool,
       onboardingCompleted: fields[14] == null ? false : fields[14] as bool,
       updatedAt: (fields[15] as num?)?.toInt(),
+      emergencyConsentAccepted: fields[16] == null ? false : fields[16] as bool,
+      emergencyConsentAcceptedAtMs: (fields[17] as num?)?.toInt(),
+      emergencyConsentVersion: fields[18] as String?,
+      locationSharingConsentAccepted:
+          fields[19] == null ? false : fields[19] as bool,
+      locationSharingConsentAcceptedAtMs: (fields[20] as num?)?.toInt(),
     );
   }
 
   @override
   void write(BinaryWriter writer, AppSettings obj) {
     writer
-      ..writeByte(16)
+      ..writeByte(21)
       ..writeByte(0)
       ..write(obj.countdownSec)
       ..writeByte(1)
@@ -75,7 +81,17 @@ class AppSettingsAdapter extends TypeAdapter<AppSettings> {
       ..writeByte(14)
       ..write(obj.onboardingCompleted)
       ..writeByte(15)
-      ..write(obj.updatedAt);
+      ..write(obj.updatedAt)
+      ..writeByte(16)
+      ..write(obj.emergencyConsentAccepted)
+      ..writeByte(17)
+      ..write(obj.emergencyConsentAcceptedAtMs)
+      ..writeByte(18)
+      ..write(obj.emergencyConsentVersion)
+      ..writeByte(19)
+      ..write(obj.locationSharingConsentAccepted)
+      ..writeByte(20)
+      ..write(obj.locationSharingConsentAcceptedAtMs);
   }
 
   @override

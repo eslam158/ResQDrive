@@ -90,13 +90,15 @@ void main() {
       expect(PhoneNormalizer.normalize('١٢٠٠٠٠٠٠٠٠'), '+201200000000');
     });
 
-    test('rejects invalid numbers', () {
+    test('accepts supported international numbers and rejects invalid numbers', () {
       expect(PhoneNormalizer.normalize(''), isNull);
       expect(PhoneNormalizer.normalize('123'), isNull);
       expect(PhoneNormalizer.normalize('01300000000'), isNull);
-      expect(PhoneNormalizer.normalize('+1 555 0100'), isNull);
       expect(PhoneNormalizer.normalize('0120000000'), isNull);
+      expect(PhoneNormalizer.normalize('+1 555 0100'), '+15550100');
+      expect(PhoneNormalizer.normalize('+44 7700 900123'), '+447700900123');
       expect(PhoneNormalizer.isValid('01200000000'), isTrue);
+      expect(PhoneNormalizer.isValid('+447700900123'), isTrue);
       expect(
         () => PhoneNormalizer.normalizeOrThrow('bad'),
         throwsA(isA<PhoneFormatException>()),

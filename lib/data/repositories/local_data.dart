@@ -160,28 +160,44 @@ class LocalData {
   Future<void> runStartupTasks() async {
     if (_startupTasksRun || !_db.deferredBoxesOpen) return;
     _startupTasksRun = true;
-    await outbox.ingest();
-    await recovery.run();
+    try {
+      await outbox.ingest();
+    } catch (e) {
+      await logs.add('recovery', 'Outbox ingest failed during startup: $e',
+          level: LogLevel.error);
+    }
+    try {
+      await recovery.run();
+    } catch (e) {
+      await logs.add('recovery', 'Recovery run failed during startup: $e',
+          level: LogLevel.error);
+    }
 
     // Corruption/quarantine reports are collected before the lazy log box can
     // be opened, so write them here once logging is available.
     for (final report in _db.recoveredBoxes) {
-      await logs.add(
-        'recovery',
-        report.toString(),
-        level: LogLevel.error,
-      );
+      try {
+        await logs.add(
+          'recovery',
+          report.toString(),
+          level: LogLevel.error,
+        );
+      } catch (_) {}
     }
     if (_db.snapshotReconcile.changed) {
-      await logs.add(
-        'recovery',
-        'Snapshot reconcile restored settings/contacts: '
-            '${_db.snapshotReconcile}',
-        level: LogLevel.warning,
-      );
+      try {
+        await logs.add(
+          'recovery',
+          'Snapshot reconcile restored settings/contacts: '
+              '${_db.snapshotReconcile}',
+          level: LogLevel.warning,
+        );
+      } catch (_) {}
     }
 
-    await logs.trim();
+    try {
+      await logs.trim();
+    } catch (_) {}
   }
 
   /// Called after settings/contacts writes: refresh the native snapshot and

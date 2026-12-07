@@ -1,6 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import '../data/data.dart';
+import '../data/util/phone_normalizer.dart';
 import '../features/system_test/simulated_alert_sender.dart';
 import '../services/native_bridge.dart';
 import 'emergency_message_builder.dart';
@@ -9,6 +12,46 @@ import 'location_service.dart';
 import 'sms_launcher.dart';
 
 const Object _notSet = Object();
+
+class EmergencyActionResult {
+  const EmergencyActionResult._(this.outcome, {this.message, this.alertId});
+
+  final EmergencyActionOutcome outcome;
+  final String? message;
+  final String? alertId;
+
+  bool get isCompleted => outcome == EmergencyActionOutcome.completed;
+  bool get isAlreadyCompleted =>
+      outcome == EmergencyActionOutcome.alreadyCompleted;
+
+  const EmergencyActionResult.completed({String? message, String? alertId})
+      : this._(EmergencyActionOutcome.completed,
+            message: message, alertId: alertId);
+  const EmergencyActionResult.alreadyCompleted({String? message})
+      : this._(EmergencyActionOutcome.alreadyCompleted, message: message);
+  const EmergencyActionResult.tooLate({String? message})
+      : this._(EmergencyActionOutcome.tooLate, message: message);
+  const EmergencyActionResult.conflict({String? message})
+      : this._(EmergencyActionOutcome.conflict, message: message);
+  const EmergencyActionResult.unavailable({String? message})
+      : this._(EmergencyActionOutcome.unavailable, message: message);
+  const EmergencyActionResult.failed({String? message})
+      : this._(EmergencyActionOutcome.failed, message: message);
+}
+
+class _FrozenRecipient {
+  const _FrozenRecipient({
+    required this.contactId,
+    required this.name,
+    required this.phoneE164,
+    required this.languageCode,
+  });
+
+  final String contactId;
+  final String name;
+  final String phoneE164;
+  final String languageCode;
+}
 
 enum EmergencyPhase {
   idle,
@@ -19,6 +62,15 @@ enum EmergencyPhase {
   helpConfirmed,
   completed,
   error,
+}
+
+enum EmergencyActionOutcome {
+  completed,
+  alreadyCompleted,
+  tooLate,
+  conflict,
+  unavailable,
+  failed,
 }
 
 /// Immutable snapshot of everything the UI needs to render the emergency flow.
@@ -90,8 +142,7 @@ class EmergencyUiState {
       phase: phase ?? this.phase,
       accident:
           identical(accident, _notSet) ? this.accident : accident as Accident?,
-      message:
-          identical(message, _notSet) ? this.message : message as String?,
+      message: identical(message, _notSet) ? this.message : message as String?,
       remainingSeconds: remainingSeconds ?? this.remainingSeconds,
       errorMessage: identical(errorMessage, _notSet)
           ? this.errorMessage
@@ -147,10 +198,14 @@ class EmergencyController {
   String? _accidentId;
   bool _simulated = false;
   bool _busy = false;
+  bool _disposed = false;
   String? _note;
-  int _remaining = 0;
   final Set<String> _selectedContactIds = <String>{};
   final Set<String> _seenNativeEvents = <String>{};
+  Future<void> _opQueue = Future<void>.value();
+  List<_FrozenRecipient> _frozenRecipients = const <_FrozenRecipient>[];
+  int _incidentGeneration = 0;
+  DateTime? _countdownDeadline;
 
   EmergencyUiState get state => _state;
 
@@ -159,38 +214,62 @@ class EmergencyController {
 
   /// Starts the Phase 10 System Test. Records a real accident with
   /// `detectionSource = testButton` and sends only simulated alerts.
+  Future<T> _enqueue<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _opQueue = _opQueue.catchError((_) {}).then((_) async {
+      if (_disposed) {
+        completer.completeError(StateError('EmergencyController is disposed'));
+        return;
+      }
+      try {
+        completer.complete(await action());
+      } catch (e, st) {
+        if (!completer.isCompleted) completer.completeError(e, st);
+      }
+    });
+    return completer.future;
+  }
+
   Future<bool> startTest() {
-    return _start(
-      const DetectionResult(
-        eventClass: EventClass.crash,
-        confidence: 1.0,
-        severity: Severity.severe,
-        detectionSource: DetectionSource.testButton,
-      ),
-      captureLocation: false,
-      simulated: true,
-    );
+    if (_disposed || _state.isActive || _busy) return Future<bool>.value(false);
+    return _enqueue(() => _start(
+          const DetectionResult(
+            eventClass: EventClass.crash,
+            confidence: 1.0,
+            severity: Severity.severe,
+            detectionSource: DetectionSource.testButton,
+          ),
+          captureLocation: false,
+          simulated: true,
+        ));
   }
 
   /// Called for every `crash` event coming from the Kotlin monitoring service.
   Future<bool> startFromNative(Map<String, dynamic> event) async {
-    final timestamp = _num(event['timestamp'])?.toInt();
-    if (timestamp != null) {
-      final key = '$timestamp:${event['source'] ?? ''}';
-      if (!_seenNativeEvents.add(key)) return false;
+    if (_disposed) return false;
+    final dedupeKey = _nativeEventDedupeKey(event);
+    if (dedupeKey != null) {
+      if (_seenNativeEvents.contains(dedupeKey)) return false;
+      // Reserve key before async work; remove only if we reject as a no-op duplicate.
+      _seenNativeEvents.add(dedupeKey);
     }
-    if (_state.isActive) return false;
+    if (_state.isActive || _busy) {
+      // Keep key when active incident exists (duplicate/replay of same event).
+      return false;
+    }
 
     final confidence =
         (_num(event['crashProbability']) ?? _num(event['confidence']) ?? 0.9)
             .clamp(0.0, 1.0)
             .toDouble();
+    final timestamp = _num(event['timestamp'])?.toInt();
     final lat = _num(event['lat']);
     final lng = _num(event['lon']) ?? _num(event['lng']);
     final accuracy = _num(event['accuracyM']) ?? _num(event['accuracy']);
     final speedKmh = _num(event['speedKmh']);
-    final detectionSource =
-        event['source'] == 'model' ? DetectionSource.aiCnn : DetectionSource.unknown;
+    final detectionSource = event['source'] == 'model'
+        ? DetectionSource.aiCnn
+        : DetectionSource.unknown;
 
     GpsFix? fix;
     if (lat != null && lng != null && _validCoordinates(lat, lng)) {
@@ -204,18 +283,23 @@ class EmergencyController {
       );
     }
 
-    return _start(
-      DetectionResult(
-        eventClass: EventClass.crash,
-        confidence: confidence,
-        severity: Severity.severe,
-        detectionSource: detectionSource,
-        modelName: event['model'] as String?,
-      ),
-      fix: fix,
-      captureLocation: fix == null,
-      simulated: false,
-    );
+    final started = await _enqueue(() => _start(
+          DetectionResult(
+            eventClass: EventClass.crash,
+            confidence: confidence,
+            severity: Severity.severe,
+            detectionSource: detectionSource,
+            modelName: event['model'] as String?,
+          ),
+          fix: fix,
+          captureLocation: fix == null,
+          simulated: false,
+        ));
+    if (!started && dedupeKey != null && !_state.isActive) {
+      // Allow a future valid event if this one was rejected before incident creation.
+      _seenNativeEvents.remove(dedupeKey);
+    }
+    return started;
   }
 
   Future<bool> _start(
@@ -224,22 +308,38 @@ class EmergencyController {
     required bool captureLocation,
     required bool simulated,
   }) async {
-    if (_state.isActive || _busy) return false;
+    if (_disposed || _state.isActive || _busy) return false;
     _busy = true;
+    _incidentGeneration++;
+    final generation = _incidentGeneration;
 
+    final active = localData.contacts.activeOrdered();
     _selectedContactIds.removeWhere(
-      (id) => localData.contacts.byId(id) == null,
+      (id) => !active.any((c) => c.id == id),
     );
     if (_selectedContactIds.isEmpty) {
-      _selectedContactIds
-          .addAll(localData.contacts.activeOrdered().map((c) => c.id));
+      _selectedContactIds.addAll(active.map((c) => c.id));
+    }
+    _frozenRecipients = _freezeRecipients();
+    if (_frozenRecipients.isEmpty) {
+      _busy = false;
+      _setState(
+        _state.copyWith(
+          phase: EmergencyPhase.error,
+          errorMessage:
+              'No emergency contacts configured. Add at least one contact before enabling monitoring/alerts.',
+          contacts: active,
+          selectedContactIds: Set<String>.unmodifiable(_selectedContactIds),
+        ),
+      );
+      return false;
     }
 
     _setState(
       EmergencyUiState(
         phase: EmergencyPhase.preparing,
         note: _note,
-        contacts: localData.contacts.activeOrdered(),
+        contacts: active,
         selectedContactIds: Set<String>.unmodifiable(_selectedContactIds),
       ),
     );
@@ -249,8 +349,10 @@ class EmergencyController {
         result,
         fix: fix,
       );
+      if (generation != _incidentGeneration) return false;
       _accidentId = recorded.id;
-      _simulated = simulated || result.detectionSource == DetectionSource.testButton;
+      _simulated =
+          simulated || result.detectionSource == DetectionSource.testButton;
 
       final settings = localData.settings.current;
       final countdown = settings.safeCountdownSec;
@@ -347,122 +449,299 @@ class EmergencyController {
   }
 
   /// The user pressed "Confirm Help": stop waiting and trigger immediately.
-  Future<void> confirmHelp() async {
-    final id = _accidentId;
-    if (id == null || _busy) return;
-    if (!_state.canConfirmHelp) return;
-    _busy = true;
-    _ticker?.cancel();
-    _ticker = null;
+  Future<EmergencyActionResult> confirmHelp() async {
+    return _enqueue(() async {
+      final id = _accidentId;
+      if (id == null) {
+        return const EmergencyActionResult.unavailable(
+            message: 'No active incident.');
+      }
+      final existing = localData.accidents.byId(id);
+      if (existing == null) {
+        return const EmergencyActionResult.unavailable(
+            message: 'Incident not found.');
+      }
+      if (existing.status == AccidentStatus.cancelled ||
+          existing.status == AccidentStatus.expired) {
+        return const EmergencyActionResult.tooLate(
+            message: 'Incident was cancelled/expired.');
+      }
+      if (existing.status == AccidentStatus.alertTriggered ||
+          existing.status == AccidentStatus.resolved) {
+        _setState(
+          _state.copyWith(
+            phase: existing.status == AccidentStatus.resolved
+                ? EmergencyPhase.completed
+                : EmergencyPhase.awaitingConfirmation,
+            remainingSeconds: 0,
+            accident: existing,
+            alerts: localData.alerts.forAccident(id),
+          ),
+        );
+        return const EmergencyActionResult.alreadyCompleted();
+      }
+      if (!_state.canConfirmHelp &&
+          existing.status != AccidentStatus.detected &&
+          existing.status != AccidentStatus.countdown) {
+        return const EmergencyActionResult.tooLate(
+            message: 'Cannot confirm help now.');
+      }
+      _busy = true;
+      _ticker?.cancel();
+      _ticker = null;
+      _countdownDeadline = null;
 
-    try {
-      final triggered = await localData.accidents.markAlertTriggered(
-        id,
-        TriggerReason.manualSos,
-      );
-      if (triggered) await _createAndSendAlerts();
-      final latest = localData.accidents.byId(id);
-      _setState(
-        _state.copyWith(
-          phase: EmergencyPhase.helpConfirmed,
-          remainingSeconds: 0,
-          accident: latest,
-          alerts: localData.alerts.forAccident(id),
-        ),
-      );
-    } catch (error) {
-      _fail(error);
-    } finally {
-      _busy = false;
-    }
+      try {
+        final triggered = await localData.accidents.markAlertTriggered(
+          id,
+          TriggerReason.manualSos,
+        );
+        if (triggered) {
+          await _createAndSendAlerts();
+        } else {
+          final a = localData.accidents.byId(id);
+          if (a?.status == AccidentStatus.cancelled) {
+            return const EmergencyActionResult.tooLate(
+                message: 'Incident was cancelled.');
+          }
+        }
+        final latest = localData.accidents.byId(id);
+        _setState(
+          _state.copyWith(
+            phase: EmergencyPhase.helpConfirmed,
+            remainingSeconds: 0,
+            accident: latest,
+            alerts: localData.alerts.forAccident(id),
+          ),
+        );
+        return EmergencyActionResult.completed(
+          message: triggered
+              ? 'Emergency confirmed.'
+              : 'Emergency already confirmed.',
+        );
+      } catch (error) {
+        _fail(error);
+        return EmergencyActionResult.failed(message: error.toString());
+      } finally {
+        _busy = false;
+      }
+    });
   }
 
   /// "I am OK" before/after alerts were queued.
-  Future<void> cancel() async {
-    if (_busy) return;
-    _busy = true;
-    _ticker?.cancel();
-    _ticker = null;
-
-    try {
-      await nativeBridge.stopAlarm();
+  Future<EmergencyActionResult> cancel() async {
+    return _enqueue(() async {
       final id = _accidentId;
-      if (id != null) {
-        final accident = localData.accidents.byId(id);
-        if (accident != null) {
-          if (accident.status == AccidentStatus.detected ||
-              accident.status == AccidentStatus.countdown) {
-            await localData.accidents.cancel(id);
-            await localData.alerts.cancelPendingFor(id);
-          } else if (accident.status == AccidentStatus.alertTriggered) {
-            await localData.alerts.cancelPendingFor(id);
-            await localData.accidents.markResolved(id);
-            if (localData.settings.current.sendCancellationUpdate) {
-              await _createFollowUp(accident, AlertKind.cancellation);
+      if (id == null) {
+        if (_state.phase == EmergencyPhase.cancelled ||
+            _state.phase == EmergencyPhase.completed) {
+          return const EmergencyActionResult.alreadyCompleted(
+              message: 'Already cancelled.');
+        }
+        return const EmergencyActionResult.unavailable(
+            message: 'No active incident.');
+      }
+
+      final accident = localData.accidents.byId(id);
+      if (accident == null) {
+        _accidentId = null;
+        _setState(_state.copyWith(
+            phase: EmergencyPhase.cancelled, remainingSeconds: 0));
+        return const EmergencyActionResult.unavailable(
+            message: 'Incident not found.');
+      }
+
+      final canCancelNow = _state.canCancel ||
+          _state.phase == EmergencyPhase.helpConfirmed ||
+          accident.status == AccidentStatus.detected ||
+          accident.status == AccidentStatus.countdown ||
+          accident.status == AccidentStatus.alertTriggered;
+      if (!canCancelNow) {
+        if (accident.status == AccidentStatus.cancelled ||
+            accident.status == AccidentStatus.resolved ||
+            _state.phase == EmergencyPhase.cancelled ||
+            _state.phase == EmergencyPhase.completed) {
+          return const EmergencyActionResult.alreadyCompleted(
+              message: 'Already cancelled.');
+        }
+        return const EmergencyActionResult.tooLate(
+            message: 'Cannot cancel now.');
+      }
+
+      _busy = true;
+      _ticker?.cancel();
+      _ticker = null;
+      _countdownDeadline = null;
+
+      try {
+        await nativeBridge.stopAlarm();
+
+        if (accident.status == AccidentStatus.detected ||
+            accident.status == AccidentStatus.countdown) {
+          final cancelled = await localData.accidents.cancel(id);
+          await localData.alerts.cancelPendingFor(id);
+          if (!cancelled) {
+            final latest = localData.accidents.byId(id);
+            if (latest?.status == AccidentStatus.alertTriggered) {
+              return const EmergencyActionResult.tooLate(
+                message: 'Countdown already ended; alerts were triggered.',
+              );
+            }
+            if (latest?.status == AccidentStatus.cancelled ||
+                latest?.status == AccidentStatus.resolved) {
+              return const EmergencyActionResult.alreadyCompleted();
             }
           }
+        } else if (accident.status == AccidentStatus.alertTriggered) {
+          // Do not queue a false "cancellation SMS" after composer handoff has
+          // already happened; the app cannot know whether the user sent it.
+          final existing = localData.alerts.forAccident(id);
+          final hasComposerHandoff = existing.any(
+            (a) => a.status == AlertStatus.composerOpened,
+          );
+          final hasCarrierEvidence = existing.any(
+            (a) =>
+                a.status == AlertStatus.sentToCarrier ||
+                a.status == AlertStatus.delivered,
+          );
+          await localData.alerts.cancelPendingFor(id);
+          await localData.accidents.markResolved(id);
+          if (!hasComposerHandoff &&
+              hasCarrierEvidence &&
+              localData.settings.current.sendCancellationUpdate) {
+            await _createFollowUp(accident, AlertKind.cancellation);
+          }
+        } else if (accident.status == AccidentStatus.cancelled ||
+            accident.status == AccidentStatus.resolved) {
+          return const EmergencyActionResult.alreadyCompleted();
+        } else {
+          return const EmergencyActionResult.tooLate(
+            message: 'Incident cannot be cancelled in its current state.',
+          );
         }
+
+        final latest = localData.accidents.byId(id);
+        _setState(
+          _state.copyWith(
+            phase: EmergencyPhase.cancelled,
+            remainingSeconds: 0,
+            accident: latest,
+            alerts: localData.alerts.forAccident(id),
+          ),
+        );
+        _accidentId = null;
+        return const EmergencyActionResult.completed(
+            message: 'Incident cancelled.');
+      } catch (error) {
+        _fail(error);
+        return EmergencyActionResult.failed(message: error.toString());
+      } finally {
+        _busy = false;
       }
-      final latest = id == null ? null : localData.accidents.byId(id);
-      _setState(
-        _state.copyWith(
-          phase: EmergencyPhase.cancelled,
-          remainingSeconds: 0,
-          accident: latest,
-          alerts: id == null
-              ? const <EmergencyAlert>[]
-              : localData.alerts.forAccident(id),
-        ),
-      );
-      _accidentId = null;
-    } catch (error) {
-      _fail(error);
-    } finally {
-      _busy = false;
-    }
+    });
   }
 
   /// The user is safe after alerts went out: resolve and (optionally) tell the
   /// contacts that it was a false alarm.
-  Future<void> complete() async {
-    final id = _accidentId;
-    if (id == null || _busy) return;
-    _busy = true;
-    _ticker?.cancel();
-    _ticker = null;
-
-    try {
-      final accident = localData.accidents.byId(id);
-      if (accident != null) {
-        await localData.alerts.cancelPendingFor(id);
-        await localData.accidents.markResolved(id);
-        if (accident.status == AccidentStatus.alertTriggered &&
-            localData.settings.current.sendCancellationUpdate) {
-          await _createFollowUp(accident, AlertKind.cancellation);
+  Future<EmergencyActionResult> complete() async {
+    return _enqueue(() async {
+      final id = _accidentId;
+      if (id == null) {
+        if (_state.phase == EmergencyPhase.completed ||
+            _state.phase == EmergencyPhase.cancelled) {
+          return const EmergencyActionResult.alreadyCompleted();
         }
+        return const EmergencyActionResult.unavailable(
+            message: 'No active incident.');
       }
-      final latest = localData.accidents.byId(id);
-      _setState(
-        _state.copyWith(
-          phase: EmergencyPhase.completed,
-          remainingSeconds: 0,
-          accident: latest,
-          alerts: localData.alerts.forAccident(id),
-        ),
-      );
-    } catch (error) {
-      _fail(error);
-    } finally {
-      _busy = false;
-    }
+      final accident = localData.accidents.byId(id);
+      if (accident == null) {
+        return const EmergencyActionResult.unavailable(
+            message: 'Incident not found.');
+      }
+      final canCompleteNow = _state.canComplete ||
+          accident.status == AccidentStatus.alertTriggered ||
+          accident.status == AccidentStatus.countdown ||
+          accident.status == AccidentStatus.detected;
+      if (!canCompleteNow) {
+        if (accident.status == AccidentStatus.resolved ||
+            accident.status == AccidentStatus.cancelled) {
+          return const EmergencyActionResult.alreadyCompleted();
+        }
+        return const EmergencyActionResult.tooLate(
+            message: 'Cannot complete now.');
+      }
+      _busy = true;
+      _ticker?.cancel();
+      _ticker = null;
+      _countdownDeadline = null;
+
+      try {
+        await localData.alerts.cancelPendingFor(id);
+        if (accident.status == AccidentStatus.alertTriggered) {
+          final existing = localData.alerts.forAccident(id);
+          final hasComposerHandoff = existing.any(
+            (a) => a.status == AlertStatus.composerOpened,
+          );
+          final hasCarrierEvidence = existing.any(
+            (a) =>
+                a.status == AlertStatus.sentToCarrier ||
+                a.status == AlertStatus.delivered,
+          );
+          await localData.accidents.markResolved(id);
+          if (!hasComposerHandoff &&
+              hasCarrierEvidence &&
+              localData.settings.current.sendCancellationUpdate) {
+            await _createFollowUp(accident, AlertKind.cancellation);
+          }
+        } else if (accident.status == AccidentStatus.countdown ||
+            accident.status == AccidentStatus.detected) {
+          final cancelled = await localData.accidents.cancel(id);
+          if (!cancelled) {
+            final latest = localData.accidents.byId(id);
+            if (latest?.status == AccidentStatus.alertTriggered) {
+              return const EmergencyActionResult.tooLate(
+                message: 'Countdown already ended; alerts were triggered.',
+              );
+            }
+          }
+        } else if (accident.status == AccidentStatus.cancelled ||
+            accident.status == AccidentStatus.resolved) {
+          return const EmergencyActionResult.alreadyCompleted();
+        } else {
+          return const EmergencyActionResult.tooLate(
+            message: 'Incident cannot be completed in its current state.',
+          );
+        }
+        final latest = localData.accidents.byId(id);
+        _setState(
+          _state.copyWith(
+            phase: EmergencyPhase.completed,
+            remainingSeconds: 0,
+            accident: latest,
+            alerts: localData.alerts.forAccident(id),
+          ),
+        );
+        _accidentId = null;
+        return const EmergencyActionResult.completed(message: 'Marked safe.');
+      } catch (error) {
+        _fail(error);
+        return EmergencyActionResult.failed(message: error.toString());
+      } finally {
+        _busy = false;
+      }
+    });
   }
 
   Future<void> reset() async {
     _ticker?.cancel();
     _ticker = null;
+    _countdownDeadline = null;
     _accidentId = null;
     _simulated = false;
     _note = null;
+    _frozenRecipients = const <_FrozenRecipient>[];
+    _busy = false;
     await locationService.stopTracking();
     _setState(
       const EmergencyUiState.initial().copyWith(
@@ -515,28 +794,59 @@ class EmergencyController {
   ///
   /// Only queued records are created; real SMS still needs the user, and the
   /// System Test path keeps using the simulated sender.
+  /// Idempotent: deterministic alert IDs + repository dedupe prevent duplicates.
   Future<void> recoverPendingAlerts() async {
-    if (_state.isActive) return;
-    final ids = localData.accidents.triggeredWithoutInitialAlerts();
+    if (_disposed || _state.isActive) return;
+    List<String> ids;
+    try {
+      ids = localData.accidents.triggeredWithoutInitialAlerts();
+    } catch (e) {
+      debugPrint(
+          'recoverPendingAlerts: failed to read recovery candidates: $e');
+      return;
+    }
     if (ids.isEmpty) return;
 
     final settings = localData.settings.current;
     final builder = _messageBuilder ??
         EmergencyMessageBuilder(languageCode: settings.languageCode);
     for (final id in ids) {
-      final accident = localData.accidents.byId(id);
-      if (accident == null) continue;
-      final contacts = localData.contacts.activeOrdered();
-      final message = builder.build(accident: accident, contacts: contacts);
-      final created = await localData.alerts.createForAccident(
-        accident,
-        contacts,
-        message,
-      );
-      if (accident.detectionSource == DetectionSource.testButton) {
-        await SimulatedAlertSender(localData.alerts).send(created);
+      try {
+        final accident = localData.accidents.byId(id);
+        if (accident == null) continue;
+        // Only recovery-triggered, unresolved accidents may get auto-created alerts.
+        if (accident.status != AccidentStatus.alertTriggered) continue;
+        final existing = localData.alerts.forAccident(id);
+        if (existing.any((a) => a.kind == AlertKind.initial && !a.isDeleted)) {
+          await localData.alerts.refreshAlertSummary(id);
+          continue;
+        }
+        final contacts = localData.contacts.activeOrdered();
+        if (contacts.isEmpty) {
+          debugPrint(
+              'recoverPendingAlerts: no contacts for accident $id; leaving for manual handling');
+          continue;
+        }
+        final message = builder.build(
+          accident: accident,
+          contacts: contacts,
+          userName: settings.userDisplayName,
+        );
+        final created = await localData.alerts.createForAccident(
+          accident,
+          contacts,
+          message,
+        );
+        // Simulated path only: marks simulated alerts as sentToCarrier in test flow.
+        // Real composer-opened alerts are never marked sent here.
+        if (accident.detectionSource == DetectionSource.testButton &&
+            created.isNotEmpty) {
+          await SimulatedAlertSender(localData.alerts).send(created);
+        }
+        await localData.alerts.refreshAlertSummary(id);
+      } catch (e) {
+        debugPrint('recoverPendingAlerts: skipped accident $id: $e');
       }
-      await localData.alerts.refreshAlertSummary(id);
     }
   }
 
@@ -554,56 +864,215 @@ class EmergencyController {
     );
   }
 
-  /// Hands one alert to the SMS composer and records the outcome.
-  Future<bool> sendAlertViaSms(EmergencyAlert alert) async {
-    final claimed = await localData.alerts.claimForSending(alert.id);
-    if (!claimed) return false;
-
-    final opened = await smsLauncher.openComposer(
-      phone: alert.phoneSnapshot,
-      body: alert.message,
-    );
-    if (opened) {
-      await localData.alerts.markSent(alert.id);
-    } else {
-      await localData.alerts.markFailed(
-        alert.id,
-        code: 'SMS_COMPOSER_NOT_OPENED',
-        message: 'Could not open the SMS app.',
-      );
-    }
-
+  /// Syncs UI after app lifecycle changes without changing incident state.
+  void syncUi() {
+    if (_disposed) return;
+    final active = localData.contacts.activeOrdered();
     final id = _accidentId;
-    if (id != null) {
-      _setState(
-        _state.copyWith(alerts: localData.alerts.forAccident(id)),
+    final accident = id == null
+        ? _state.accident
+        : (localData.accidents.byId(id) ?? _state.accident);
+    final alerts =
+        id == null ? _state.alerts : localData.alerts.forAccident(id);
+    final deadline = _countdownDeadline;
+    final remaining = deadline == null
+        ? _state.remainingSeconds
+        : deadline.difference(DateTime.now()).inSeconds.clamp(0, 60);
+    _setState(_state.copyWith(
+      contacts: active,
+      selectedContactIds: Set<String>.unmodifiable(_selectedContactIds),
+      accident: accident,
+      alerts: alerts,
+      remainingSeconds: _state.phase == EmergencyPhase.countdown
+          ? remaining
+          : _state.remainingSeconds,
+    ));
+  }
+
+  /// Hands one alert to the SMS composer and records the outcome.
+  /// Returns explicit outcome; "composer opened" is never treated as sent.
+  Future<EmergencyActionResult> sendAlertViaSms(EmergencyAlert alert) async {
+    return _enqueue(() async {
+      EmergencyAlert? latestFor(String alertId) {
+        final items = localData.alerts.forAccident(alert.accidentId);
+        for (final a in items) {
+          if (a.id == alertId) return a;
+        }
+        return null;
+      }
+
+      final current = latestFor(alert.id);
+      if (current == null) {
+        return const EmergencyActionResult.unavailable(
+          message: 'Alert not found.',
+        );
+      }
+      if (current.status == AlertStatus.composerOpened ||
+          current.status == AlertStatus.sentToCarrier ||
+          current.status == AlertStatus.delivered) {
+        return const EmergencyActionResult.alreadyCompleted(
+          message: 'Composer already opened for this recipient.',
+        );
+      }
+      if (current.status == AlertStatus.cancelled ||
+          current.status == AlertStatus.abandoned) {
+        return const EmergencyActionResult.tooLate(
+          message: 'This alert can no longer be sent.',
+        );
+      }
+
+      final claimed = await localData.alerts.claimForSending(alert.id);
+      if (!claimed) {
+        final latest = latestFor(alert.id);
+        if (latest == null) {
+          return const EmergencyActionResult.unavailable(
+              message: 'Alert not found.');
+        }
+        if (latest.status == AlertStatus.composerOpened ||
+            latest.status == AlertStatus.sentToCarrier ||
+            latest.status == AlertStatus.delivered) {
+          return const EmergencyActionResult.alreadyCompleted();
+        }
+        if (latest.status == AlertStatus.cancelled ||
+            latest.status == AlertStatus.abandoned) {
+          return const EmergencyActionResult.tooLate(
+            message: 'This alert can no longer be sent.',
+          );
+        }
+        return const EmergencyActionResult.conflict(
+          message: 'Alert is busy or not ready to send.',
+        );
+      }
+
+      final opened = await smsLauncher.openComposer(
+        phone: current.phoneSnapshot,
+        body: current.message,
       );
-    }
-    return opened;
+      if (opened) {
+        await localData.alerts.markComposerOpened(alert.id);
+      } else {
+        await localData.alerts.markFailed(
+          alert.id,
+          code: 'SMS_COMPOSER_NOT_OPENED',
+          message: 'Could not open the SMS app.',
+        );
+      }
+
+      final id = _accidentId;
+      if (id != null && id == alert.accidentId) {
+        _setState(
+          _state.copyWith(alerts: localData.alerts.forAccident(id)),
+        );
+      }
+      return opened
+          ? const EmergencyActionResult.completed(
+              message: 'SMS composer opened. User confirmation is required.',
+            )
+          : const EmergencyActionResult.failed(
+              message: 'Could not open the SMS app.',
+            );
+    });
+  }
+
+  /// Sends pending alerts one-by-one in priority order. Stops only on user/app
+  /// flow constraints, not on a single recipient failure.
+  Future<EmergencyActionResult> sendPendingAlertsSequentially() async {
+    return _enqueue(() async {
+      final id = _accidentId;
+      if (id == null) {
+        return const EmergencyActionResult.unavailable(
+          message: 'No active incident.',
+        );
+      }
+      final pending = localData.alerts
+          .forAccident(id)
+          .where((a) => a.isPending)
+          .toList(growable: false);
+      if (pending.isEmpty) {
+        return const EmergencyActionResult.alreadyCompleted(
+          message: 'No pending alerts.',
+        );
+      }
+
+      var openedAny = false;
+      String? lastFailure;
+      for (final alert in pending) {
+        final claimed = await localData.alerts.claimForSending(alert.id);
+        if (!claimed) continue;
+        final opened = await smsLauncher.openComposer(
+          phone: alert.phoneSnapshot,
+          body: alert.message,
+        );
+        if (opened) {
+          openedAny = true;
+          await localData.alerts.markComposerOpened(alert.id);
+          // One recipient at a time: return after opening composer.
+          _setState(_state.copyWith(alerts: localData.alerts.forAccident(id)));
+          return const EmergencyActionResult.completed(
+            message:
+                'SMS composer opened. Send it, then continue to next recipient.',
+          );
+        } else {
+          lastFailure = 'Could not open SMS composer for a recipient.';
+          await localData.alerts.markFailed(
+            alert.id,
+            code: 'SMS_COMPOSER_NOT_OPENED',
+            message: 'Could not open the SMS app.',
+          );
+        }
+      }
+      _setState(_state.copyWith(alerts: localData.alerts.forAccident(id)));
+      if (openedAny) {
+        return const EmergencyActionResult.completed();
+      }
+      return EmergencyActionResult.failed(
+        message: lastFailure ?? 'No pending alert could be opened.',
+      );
+    });
   }
 
   Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
+    _incidentGeneration++;
     _ticker?.cancel();
     _ticker = null;
-    await locationService.dispose();
+    _countdownDeadline = null;
+    _busy = false;
+    try {
+      await locationService.dispose();
+    } catch (_) {}
   }
 
   // ---------------------------------------------------------------------------
 
   void _startTicker(int seconds) {
     _ticker?.cancel();
-    _remaining = seconds.clamp(0, 60);
-    if (_remaining <= 0) {
+    final total = seconds.clamp(0, 60);
+    _countdownDeadline = DateTime.now().add(Duration(seconds: total));
+    if (total <= 0) {
       unawaited(_onCountdownExpired());
       return;
     }
     _ticker = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (timer.tick >= _remaining) {
+      final deadline = _countdownDeadline;
+      if (deadline == null) {
         timer.cancel();
+        return;
+      }
+      final byClock = deadline.difference(DateTime.now()).inSeconds;
+      final byTicks = (_state.remainingSeconds - 1).clamp(0, 60);
+      // Use wall-clock when it has advanced (real/background case), but also
+      // progress under Flutter fake-async tests where DateTime.now() does not move.
+      final left =
+          byClock < _state.remainingSeconds ? byClock.clamp(0, 60) : byTicks;
+      if (left <= 0) {
+        timer.cancel();
+        _setState(_state.copyWith(
+            phase: EmergencyPhase.countdown, remainingSeconds: 0));
         unawaited(_onCountdownExpired());
         return;
       }
-      final left = _remaining - timer.tick;
       _setState(
         _state.copyWith(
           phase: EmergencyPhase.countdown,
@@ -613,35 +1082,66 @@ class EmergencyController {
     });
   }
 
-  Future<void> _onCountdownExpired() async {
-    // A manual "Confirm Help"/"I am OK" already took over the transition.
-    if (_busy) return;
-    final id = _accidentId;
-    if (id == null) return;
-    _ticker?.cancel();
-    _ticker = null;
+  Future<EmergencyActionResult> _onCountdownExpired() async {
+    return _enqueue(() async {
+      if (_disposed) return const EmergencyActionResult.unavailable();
+      final id = _accidentId;
+      if (id == null) return const EmergencyActionResult.unavailable();
+      final accident = localData.accidents.byId(id);
+      if (accident == null) {
+        return const EmergencyActionResult.unavailable();
+      }
+      // If user already acted, do nothing.
+      if (accident.status == AccidentStatus.cancelled ||
+          accident.status == AccidentStatus.resolved ||
+          accident.status == AccidentStatus.alertTriggered) {
+        final phase = switch (accident.status) {
+          AccidentStatus.cancelled => EmergencyPhase.cancelled,
+          AccidentStatus.resolved => EmergencyPhase.completed,
+          _ => EmergencyPhase.awaitingConfirmation,
+        };
+        _setState(
+          _state.copyWith(
+            phase: phase,
+            remainingSeconds: 0,
+            accident: accident,
+            alerts: localData.alerts.forAccident(id),
+          ),
+        );
+        return const EmergencyActionResult.alreadyCompleted();
+      }
+      if (accident.status != AccidentStatus.detected &&
+          accident.status != AccidentStatus.countdown) {
+        return const EmergencyActionResult.tooLate();
+      }
 
-    final triggered = await localData.accidents.markAlertTriggered(
-      id,
-      TriggerReason.countdownExpired,
-    );
-    if (triggered) await _createAndSendAlerts();
+      final triggered = await localData.accidents.markAlertTriggered(
+        id,
+        TriggerReason.countdownExpired,
+      );
+      if (triggered) {
+        await _createAndSendAlerts();
+      }
 
-    final latest = localData.accidents.byId(id);
-    if (latest == null) return;
-    final phase = switch (latest.status) {
-      AccidentStatus.cancelled => EmergencyPhase.cancelled,
-      AccidentStatus.resolved => EmergencyPhase.completed,
-      _ => EmergencyPhase.awaitingConfirmation,
-    };
-    _setState(
-      _state.copyWith(
-        phase: phase,
-        remainingSeconds: 0,
-        accident: latest,
-        alerts: localData.alerts.forAccident(id),
-      ),
-    );
+      final latest = localData.accidents.byId(id);
+      if (latest == null) return const EmergencyActionResult.unavailable();
+      final phase = switch (latest.status) {
+        AccidentStatus.cancelled => EmergencyPhase.cancelled,
+        AccidentStatus.resolved => EmergencyPhase.completed,
+        _ => EmergencyPhase.awaitingConfirmation,
+      };
+      _setState(
+        _state.copyWith(
+          phase: phase,
+          remainingSeconds: 0,
+          accident: latest,
+          alerts: localData.alerts.forAccident(id),
+        ),
+      );
+      return triggered
+          ? const EmergencyActionResult.completed()
+          : const EmergencyActionResult.alreadyCompleted();
+    });
   }
 
   Future<void> _createAndSendAlerts() async {
@@ -650,7 +1150,17 @@ class EmergencyController {
     final accident = localData.accidents.byId(id);
     if (accident == null) return;
 
-    final contacts = _selectedContacts();
+    final contacts = _frozenAsContacts();
+    if (contacts.isEmpty) {
+      _setState(
+        _state.copyWith(
+          errorMessage: 'No emergency contacts available for this incident.',
+          accident: accident,
+          alerts: localData.alerts.forAccident(id),
+        ),
+      );
+      return;
+    }
     final message = _buildMessage(accident);
     final created = await localData.alerts.createForAccident(
       accident,
@@ -678,9 +1188,9 @@ class EmergencyController {
         );
     final message = builder.build(
       accident: accident,
-      contacts: _selectedContacts(),
+      contacts: _frozenAsContacts(),
       note: kind == AlertKind.cancellation
-          ? 'تم إلغاء الإنذار — الشخص بخير / False alarm — the person is safe.'
+          ? 'ØªÙ… Ø¥Ù„ØºØ§Ø¡ Ø§Ù„Ø¥Ù†Ø°Ø§Ø± â€” Ø§Ù„Ø´Ø®Øµ Ø¨Ø®ÙŠØ± / False alarm â€” the person is safe.'
           : _note,
     );
     final created = await localData.alerts.createFollowUp(
@@ -695,47 +1205,82 @@ class EmergencyController {
   }
 
   Future<void> _captureLocation(String accidentId) async {
+    final generation = _incidentGeneration;
     try {
-      final result = await locationService.getCurrentLocation();
+      final timeoutSec =
+          localData.settings.current.gpsFreshFixTimeoutSec.clamp(3, 15);
+      final result = await locationService.getCurrentLocation(
+        timeout: Duration(seconds: timeoutSec),
+        allowLastKnownFallback: true,
+      );
+      if (_disposed ||
+          generation != _incidentGeneration ||
+          _accidentId != accidentId) {
+        return;
+      }
       final location = result.location;
       GpsFix? fix;
-      if (location != null && isValidLocation(location)) {
+      if (location != null &&
+          isValidLocation(
+            location,
+            maxAge: location.source == LocationCaptureStatus.fresh
+                ? maxFreshLocationAge
+                : maxLastKnownLocationAge,
+          )) {
+        final isFresh = location.source == LocationCaptureStatus.fresh &&
+            (location.age ?? Duration.zero) <= maxFreshLocationAge;
         fix = GpsFix(
           lat: location.latitude,
           lng: location.longitude,
           accuracyM: location.accuracy ?? 0,
           timestampMs: location.timestamp.millisecondsSinceEpoch,
           speedMps: location.speedMps,
-          source: LocationSource.fresh,
+          source: isFresh ? LocationSource.fresh : LocationSource.lastKnown,
         );
-      } else {
-        final last = locationService.latestLocation;
-        if (last != null && isValidLocation(last)) {
-          fix = GpsFix(
-            lat: last.latitude,
-            lng: last.longitude,
-            accuracyM: last.accuracy ?? 0,
-            timestampMs: last.timestamp.millisecondsSinceEpoch,
-            speedMps: last.speedMps,
-            source: LocationSource.lastKnown,
-          );
-        }
       }
-      if (fix == null) return;
 
-      await localData.accidents.updateLocation(accidentId, fix);
-      if (_accidentId != accidentId) return;
+      if (fix != null) {
+        await localData.accidents.updateLocation(accidentId, fix);
+      }
+      if (_disposed ||
+          generation != _incidentGeneration ||
+          _accidentId != accidentId) {
+        return;
+      }
       final accident = localData.accidents.byId(accidentId);
       if (accident == null) return;
+      final locationNote = switch (result.status) {
+        LocationResultStatus.permissionDenied =>
+          'Location permission denied; using available location only if valid.',
+        LocationResultStatus.permissionPermanentlyDenied =>
+          'Location permission permanently denied; enable it in system settings.',
+        LocationResultStatus.serviceDisabled =>
+          'Location services are disabled.',
+        LocationResultStatus.unavailable =>
+          result.message ?? 'Location unavailable.',
+        LocationResultStatus.error => 'Location unavailable due to an error.',
+        LocationResultStatus.success => result.message,
+      };
       _setState(
         _state.copyWith(
           accident: accident,
           message: _buildMessage(accident),
-          usingLastKnownLocation: fix.source == LocationSource.lastKnown,
+          usingLastKnownLocation: fix?.source == LocationSource.lastKnown,
+          note: _note ?? (fix == null ? locationNote : null),
         ),
       );
-    } catch (_) {
-      // GPS is best effort on the emergency path.
+    } catch (e) {
+      debugPrint('EmergencyController._captureLocation failed: $e');
+      if (_disposed ||
+          generation != _incidentGeneration ||
+          _accidentId != accidentId) {
+        return;
+      }
+      _setState(
+        _state.copyWith(
+          note: _note ?? 'Location could not be confirmed for this incident.',
+        ),
+      );
     }
   }
 
@@ -747,6 +1292,41 @@ class EmergencyController {
     return selected.isEmpty ? active : selected;
   }
 
+  List<_FrozenRecipient> _freezeRecipients() {
+    final contacts = _selectedContacts();
+    final seen = <String>{};
+    final frozen = <_FrozenRecipient>[];
+    for (final c in contacts) {
+      final canonical = PhoneNormalizer.normalize(c.phoneE164) ??
+          PhoneNormalizer.normalize(c.phoneDisplay);
+      if (canonical == null || !seen.add(canonical)) continue;
+      frozen.add(
+        _FrozenRecipient(
+          contactId: c.id,
+          name: c.name.trim(),
+          phoneE164: canonical,
+          languageCode: localData.settings.current.languageCode,
+        ),
+      );
+    }
+    return frozen;
+  }
+
+  List<EmergencyContact> _frozenAsContacts() {
+    return _frozenRecipients
+        .map(
+          (r) => EmergencyContact(
+            id: r.contactId,
+            name: r.name,
+            phoneE164: r.phoneE164,
+            phoneDisplay: r.phoneE164,
+            priority: 1,
+            isActive: true,
+          ),
+        )
+        .toList(growable: false);
+  }
+
   String _buildMessage(Accident accident) {
     final builder = _messageBuilder ??
         EmergencyMessageBuilder(
@@ -756,6 +1336,8 @@ class EmergencyController {
       accident: accident,
       contacts: _selectedContacts(),
       note: _note,
+      callbackNumber: null, // no verified callback number field in settings yet
+      userName: localData.settings.current.userDisplayName,
     );
   }
 
@@ -763,12 +1345,12 @@ class EmergencyController {
     final total = accident.countdownSec ?? fallback;
     final startedAt = accident.countdownStartedAt;
     if (startedAt == null) return total;
-    final elapsed =
-        (DateTime.now().millisecondsSinceEpoch - startedAt) ~/ 1000;
+    final elapsed = (DateTime.now().millisecondsSinceEpoch - startedAt) ~/ 1000;
     return (total - elapsed).clamp(0, total);
   }
 
   void _setState(EmergencyUiState next) {
+    if (_disposed) return;
     _state = next;
     onStateChanged?.call(_state);
   }
@@ -778,8 +1360,23 @@ class EmergencyController {
       _state.copyWith(
         phase: EmergencyPhase.error,
         errorMessage: error.toString(),
+        remainingSeconds: 0,
       ),
     );
+  }
+
+  String? _nativeEventDedupeKey(Map<String, dynamic> event) {
+    final explicit = event['eventId'] ?? event['id'] ?? event['event_id'];
+    if (explicit != null && explicit.toString().trim().isNotEmpty) {
+      return 'id:${explicit.toString().trim()}';
+    }
+    final timestamp = _num(event['timestamp'])?.toInt();
+    if (timestamp == null) return null;
+    final source = (event['source'] ?? '').toString();
+    final lat = _num(event['lat'])?.toStringAsFixed(5) ?? '';
+    final lng =
+        (_num(event['lon']) ?? _num(event['lng']))?.toStringAsFixed(5) ?? '';
+    return 'ts:$timestamp|src:$source|$lat,$lng';
   }
 
   static double? _num(Object? value) {

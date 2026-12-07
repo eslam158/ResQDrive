@@ -499,6 +499,8 @@ class AlertStatusAdapter extends TypeAdapter<AlertStatus> {
         return AlertStatus.cancelled;
       case 7:
         return AlertStatus.abandoned;
+      case 8:
+        return AlertStatus.composerOpened;
       default:
         return AlertStatus.unknown;
     }
@@ -523,6 +525,8 @@ class AlertStatusAdapter extends TypeAdapter<AlertStatus> {
         writer.writeByte(6);
       case AlertStatus.abandoned:
         writer.writeByte(7);
+      case AlertStatus.composerOpened:
+        writer.writeByte(8);
     }
   }
 

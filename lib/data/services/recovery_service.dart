@@ -104,29 +104,36 @@ class RecoveryService {
       }
 
       for (final accident in _db.accidentsBox.values.toList(growable: false)) {
-        if (accident.isDeleted) continue;
-        if (accident.status != AccidentStatus.detected &&
-            accident.status != AccidentStatus.countdown) {
-          continue;
-        }
-
-        final startedAt =
-            accident.countdownStartedAt ?? accident.detectedAt;
-        final ageMs = now - startedAt;
-        touchedAccidents.add(accident.id);
-
-        if (ageMs < _staleCountdownMs) {
-          final moved = await _accidents.markAlertTriggered(
-            accident.id,
-            TriggerReason.recoveryAfterRestart,
-          );
-          if (moved) {
-            triggered++;
-            triggeredAccidentIds.add(accident.id);
+        try {
+          if (accident.isDeleted) continue;
+          if (accident.status != AccidentStatus.detected &&
+              accident.status != AccidentStatus.countdown) {
+            continue;
           }
-        } else {
-          final moved = await _accidents.markExpired(accident.id);
-          if (moved) expired++;
+
+          final startedAt = accident.countdownStartedAt ?? accident.detectedAt;
+          final ageMs = now - startedAt;
+          touchedAccidents.add(accident.id);
+
+          // Deterministic fail-safe:
+          // - within stale window: trigger (countdown may have expired while app was dead)
+          // - older than stale window: expire (avoid late surprise alerts)
+          if (ageMs < _staleCountdownMs) {
+            final moved = await _accidents.markAlertTriggered(
+              accident.id,
+              TriggerReason.recoveryAfterRestart,
+            );
+            if (moved) {
+              triggered++;
+              triggeredAccidentIds.add(accident.id);
+            }
+          } else {
+            final moved = await _accidents.markExpired(accident.id);
+            if (moved) expired++;
+          }
+        } catch (e) {
+          await _logs.add(_tag, 'Recovery skipped accident ${accident.id}: $e',
+              level: LogLevel.error);
         }
       }
 

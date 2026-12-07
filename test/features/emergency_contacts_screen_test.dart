@@ -99,7 +99,12 @@ void main() {
     await fillDialog(tester, name: 'Bad Number', phone: '123');
     await saveDialog(tester);
 
-    expect(find.text('Enter a valid Egyptian mobile number.'), findsOneWidget);
+    expect(
+      find.text(
+        'Enter a valid phone number (Egyptian mobile or international +country code).',
+      ),
+      findsOneWidget,
+    );
     expect(local.contacts.all(), isEmpty);
     // The dialog stays open so the user can correct the number.
     expect(find.byKey(const ValueKey('contact_name_field')), findsOneWidget);
