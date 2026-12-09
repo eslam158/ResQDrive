@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'app_logo.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({
@@ -155,35 +156,7 @@ class _SplashScreenState extends State<SplashScreen>
                                       ),
                                     ),
                                   ),
-                                  Container(
-                                    width: 112,
-                                    height: 112,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      gradient: LinearGradient(
-                                        begin: Alignment.topLeft,
-                                        end: Alignment.bottomRight,
-                                        colors: [
-                                          p.safe,
-                                          p.safe.withValues(alpha: 0.78),
-                                        ],
-                                      ),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: p.safe.withValues(
-                                            alpha: 0.28,
-                                          ),
-                                          blurRadius: 32,
-                                          spreadRadius: 2,
-                                        ),
-                                      ],
-                                    ),
-                                    child: Icon(
-                                      Icons.shield_rounded,
-                                      size: 62,
-                                      color: p.onSafe,
-                                    ),
-                                  ),
+                                  const AppLogo(size: 112),
                                 ],
                               ),
                             ),

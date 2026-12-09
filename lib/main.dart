@@ -19,6 +19,7 @@ import 'emergency/emergency_call_launcher.dart';
 import 'services/native_bridge.dart';
 import 'theme/app_theme.dart';
 import 'theme/app_widgets.dart';
+import 'widgets/app_logo.dart';
 import 'widgets/splash_screen.dart';
 
 part 'screens/home_screen.dart';
@@ -808,11 +809,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
                 titleSpacing: 20,
                 title: Row(
                   children: [
-                    IconBadge(
-                      icon: Icons.directions_car_rounded,
-                      color: p.safe,
-                      size: 40,
-                    ),
+                    const AppLogo(size: 40),
                     const SizedBox(width: 10),
                     Text(
                       'Risk Drive',

@@ -21,12 +21,23 @@ dev_dependencies:
   flutter_lints: ^3.0.0
   hive_ce_generator: ^1.11.2
   build_runner: ^2.15.1
+  flutter_launcher_icons: ^0.14.0
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/icon/resqdrive_icon_1024.png"
+  adaptive_icon_background: "assets/icon/adaptive_background_1024.png"
+  adaptive_icon_foreground: "assets/icon/adaptive_foreground_1024.png"
+  adaptive_icon_monochrome: "assets/icon/adaptive_monochrome_1024.png"
+
 flutter:
   uses-material-design: true
 
   # AI model used by the native Kotlin crash classifier.
   assets:
     - assets/models/
+    - assets/icon/resqdrive_icon_1024.png
 
   # IBM Plex Sans Arabic (SIL OFL) - the app-wide font, see lib/theme/app_theme.dart.
   fonts:

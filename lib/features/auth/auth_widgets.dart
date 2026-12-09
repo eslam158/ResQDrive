@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../data/util/result.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/app_widgets.dart';
+import '../../widgets/app_logo.dart';
 
 /// Legacy constants kept for existing call sites. They point at the dark
 /// palette's accents; prefer `AuthPalette.safe` / `AuthPalette.danger`, which
@@ -92,11 +93,7 @@ class AuthPage extends StatelessWidget {
                         ),
                       Row(
                         children: [
-                          IconBadge(
-                            icon: Icons.directions_car_rounded,
-                            color: palette.safe,
-                            size: 52,
-                          ),
+                          const AppLogo(size: 52),
                           const SizedBox(width: 12),
                           Text(
                             'Risk Drive',
