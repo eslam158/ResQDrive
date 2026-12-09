@@ -3,83 +3,78 @@
 extension _SettingsScreenExtension on _MainScreenState {
   Widget settingsScreen() {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           pageTitle(
             tr('الإعدادات', 'Settings'),
-            tr('تخصيص إعدادات التطبيق', 'Customize app settings'),
+            tr('تخصيص إعدادات التطبيق', 'Customize the app'),
           ),
 
-          const SizedBox(height: 28),
+          const SizedBox(height: 24),
 
-          // Appearance section
-          settingsSectionTitle(
-            tr('المظهر', 'Appearance'),
-          ),
-
+          // Appearance
+          SectionHeader(tr('المظهر', 'Appearance')),
           _settingsCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _settingsHeader(
                   Icons.palette_outlined,
-                  tr('وضع الشاشة', 'Display Mode'),
+                  tr('وضع الشاشة', 'Display mode'),
                 ),
-                const SizedBox(height: 14),
-                _settingsOption(
-                  icon: Icons.dark_mode_rounded,
-                  title: tr('الوضع الداكن', 'Dark Mode'),
-                  selected: widget.isDark,
-                  color: _MainScreenState.green,
-                  onTap: () {
-                    if (!widget.isDark) {
-                      widget.onThemeChanged(true);
-                    }
-                  },
-                ),
-                const SizedBox(height: 8),
-                _settingsOption(
-                  icon: Icons.light_mode_rounded,
-                  title: tr('الوضع الفاتح', 'Light Mode'),
-                  selected: !widget.isDark,
-                  color: _MainScreenState.orange,
-                  onTap: () {
-                    if (widget.isDark) {
-                      widget.onThemeChanged(false);
-                    }
-                  },
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _themeTile(
+                        title: tr('داكن', 'Dark'),
+                        icon: Icons.dark_mode_rounded,
+                        preview: AppPalette.dark,
+                        selected: widget.isDark,
+                        onTap: () {
+                          if (!widget.isDark) widget.onThemeChanged(true);
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _themeTile(
+                        title: tr('فاتح', 'Light'),
+                        icon: Icons.light_mode_rounded,
+                        preview: AppPalette.light,
+                        selected: !widget.isDark,
+                        onTap: () {
+                          if (widget.isDark) widget.onThemeChanged(false);
+                        },
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
 
-          const SizedBox(height: 28),
+          const SizedBox(height: 24),
 
-          // Language section
-          settingsSectionTitle(
-            tr('اللغة', 'Language'),
-          ),
-
+          // Language
+          SectionHeader(tr('اللغة', 'Language')),
           _settingsCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _settingsHeader(
                   Icons.language_rounded,
-                  tr('لغة التطبيق', 'App Language'),
+                  tr('لغة التطبيق', 'App language'),
                 ),
                 const SizedBox(height: 14),
                 _settingsOption(
                   icon: Icons.translate_rounded,
                   title: 'العربية',
                   selected: widget.isArabic,
-                  color: _MainScreenState.green,
                   onTap: () {
-                    if (!widget.isArabic) {
-                      widget.onLanguageChanged(true);
-                    }
+                    if (!widget.isArabic) widget.onLanguageChanged(true);
                   },
                 ),
                 const SizedBox(height: 8),
@@ -87,43 +82,36 @@ extension _SettingsScreenExtension on _MainScreenState {
                   icon: Icons.translate_rounded,
                   title: 'English',
                   selected: !widget.isArabic,
-                  color: _MainScreenState.green,
                   onTap: () {
-                    if (widget.isArabic) {
-                      widget.onLanguageChanged(false);
-                    }
+                    if (widget.isArabic) widget.onLanguageChanged(false);
                   },
                 ),
               ],
             ),
           ),
 
-          const SizedBox(height: 28),
+          const SizedBox(height: 24),
 
           if (widget.localData != null) ...[
-            // Alert settings (Phase 10), bound to SettingsRepository.
-            settingsSectionTitle(
-              tr('إعدادات التنبيه', 'Alert Settings'),
-            ),
+            // Alert settings, bound to SettingsRepository.
+            SectionHeader(tr('إعدادات التنبيه', 'Alert settings')),
             AlertSettingsSection(
               settings: widget.localData!.settings,
               isDark: widget.isDark,
               isArabic: widget.isArabic,
             ),
 
-            const SizedBox(height: 28),
+            const SizedBox(height: 24),
 
-            // Emergency contacts (Phase 10).
-            settingsSectionTitle(
-              tr('جهات اتصال الطوارئ', 'Emergency Contacts'),
-            ),
+            // Emergency contacts
+            SectionHeader(tr('جهات اتصال الطوارئ', 'Emergency contacts')),
             _settingsCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _settingsHeader(
                     Icons.contacts_rounded,
-                    tr('جهات اتصال الطوارئ', 'Emergency Contacts'),
+                    tr('جهات اتصال الطوارئ', 'Emergency contacts'),
                   ),
                   const SizedBox(height: 8),
                   Text(
@@ -132,9 +120,9 @@ extension _SettingsScreenExtension on _MainScreenState {
                       'Add up to 5 active contacts. Priority decides alert order.',
                     ),
                     style: TextStyle(
-                      color: mutedColor,
+                      color: p.textMuted,
                       fontSize: 12.5,
-                      height: 1.5,
+                      height: 1.55,
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -153,46 +141,43 @@ extension _SettingsScreenExtension on _MainScreenState {
                           ),
                         );
                       },
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(AppRadius.tile),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 13,
-                          vertical: 13,
+                          horizontal: 14,
+                          vertical: 14,
                         ),
                         decoration: BoxDecoration(
-                          color: _MainScreenState.green.withValues(alpha: 0.10),
-                          borderRadius: BorderRadius.circular(14),
+                          color: p.safeSoft,
+                          borderRadius: BorderRadius.circular(AppRadius.tile),
                           border: Border.all(
-                            color: _MainScreenState.green.withValues(
-                              alpha: 0.35,
-                            ),
+                            color: p.safe.withValues(alpha: 0.30),
                           ),
                         ),
                         child: Row(
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.people_alt_outlined,
-                              color: _MainScreenState.green,
-                              size: 21,
+                              color: p.safe,
+                              size: 22,
                             ),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Text(
-                                tr(
-                                  'إدارة جهات الاتصال',
-                                  'Manage contacts',
-                                ),
+                                tr('إدارة جهات الاتصال', 'Manage contacts'),
                                 style: TextStyle(
-                                  color: textColor,
+                                  color: p.text,
                                   fontSize: 14,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
                             ),
-                            const Icon(
-                              Icons.arrow_forward_ios_rounded,
-                              color: _MainScreenState.green,
-                              size: 16,
+                            Icon(
+                              widget.isArabic
+                                  ? Icons.chevron_left_rounded
+                                  : Icons.chevron_right_rounded,
+                              color: p.safe,
+                              size: 22,
                             ),
                           ],
                         ),
@@ -203,118 +188,60 @@ extension _SettingsScreenExtension on _MainScreenState {
               ),
             ),
 
-            const SizedBox(height: 28),
+            const SizedBox(height: 24),
           ],
 
-          // App information
-          settingsSectionTitle(
-            tr('حول التطبيق', 'About App'),
-          ),
-
-          TweenAnimationBuilder<double>(
-            tween: Tween(begin: 0.0, end: 1.0),
-            duration: const Duration(milliseconds: 550),
-            curve: Curves.easeOut,
-            builder: (context, value, child) {
-              return Opacity(
-                opacity: value,
-                child: Transform.translate(
-                  offset: Offset(0, 15 * (1 - value)),
-                  child: child,
+          // About
+          SectionHeader(tr('حول التطبيق', 'About')),
+          _settingsCard(
+            child: Column(
+              children: [
+                const SizedBox(height: 4),
+                IconBadge(
+                  icon: Icons.directions_car_rounded,
+                  color: p.safe,
+                  size: 68,
+                  radius: 22,
                 ),
-              );
-            },
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(
-                vertical: 25,
-                horizontal: 18,
-              ),
-              decoration: BoxDecoration(
-                color: cardColor,
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(
-                  color: mutedColor.withValues(alpha: 0.12),
+                const SizedBox(height: 14),
+                Text(
+                  'Risk Drive',
+                  style: TextStyle(
+                    color: p.text,
+                    fontSize: 21,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-              ),
-              child: Column(
-                children: [
-                  Container(
-                    width: 68,
-                    height: 68,
-                    decoration: BoxDecoration(
-                      color: _MainScreenState.green.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: const Icon(
-                      Icons.directions_car_rounded,
-                      color: _MainScreenState.green,
-                      size: 38,
-                    ),
+                const SizedBox(height: 6),
+                Text(
+                  tr(
+                    'نظام ذكي لمراقبة القيادة واكتشاف الحوادث',
+                    'Smart driving monitoring and accident detection',
                   ),
-                  const SizedBox(height: 15),
-                  Text(
-                    'Risk Drive',
-                    style: TextStyle(
-                      color: textColor,
-                      fontSize: 21,
-                      fontWeight: FontWeight.w900,
-                    ),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: p.textMuted,
+                    fontSize: 12.5,
+                    height: 1.5,
                   ),
-                  const SizedBox(height: 7),
-                  Text(
-                    tr(
-                      'نظام ذكي لمراقبة القيادة واكتشاف الحوادث',
-                      'Smart Driving Monitoring and Accident Detection',
-                    ),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: mutedColor,
-                      fontSize: 12,
-                      height: 1.5,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: _MainScreenState.green.withValues(alpha: 0.10),
-                      borderRadius: BorderRadius.circular(30),
-                    ),
-                    child: Text(
-                      tr('الإصدار 1.0.0', 'Version 1.0.0'),
-                      style: const TextStyle(
-                        color: _MainScreenState.green,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+                const SizedBox(height: 14),
+                StatusPill(
+                  label: tr('الإصدار 1.0.0', 'Version 1.0.0'),
+                  color: p.safe,
+                ),
+                const SizedBox(height: 4),
+              ],
             ),
           ),
-
-          const SizedBox(height: 20),
         ],
       ),
     );
   }
 
   Widget _settingsCard({required Widget child}) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(17),
-      decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: mutedColor.withValues(alpha: 0.12),
-        ),
-      ),
+    return AppCard(
+      padding: const EdgeInsets.all(18),
       child: child,
     );
   }
@@ -322,21 +249,137 @@ extension _SettingsScreenExtension on _MainScreenState {
   Widget _settingsHeader(IconData icon, String title) {
     return Row(
       children: [
-        Icon(
-          icon,
-          color: _MainScreenState.green,
-          size: 23,
-        ),
-        const SizedBox(width: 11),
-        Text(
-          title,
-          style: TextStyle(
-            color: textColor,
-            fontSize: 16,
-            fontWeight: FontWeight.w800,
+        IconBadge(icon: icon, color: p.safe, size: 38, iconSize: 21),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            title,
+            style: TextStyle(
+              color: p.text,
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
       ],
+    );
+  }
+
+  /// Dark/Light choice with a miniature preview of the target theme.
+  Widget _themeTile({
+    required String title,
+    required IconData icon,
+    required AppPalette preview,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: title,
+      child: ExcludeSemantics(
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(AppRadius.tile + 2),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 250),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: selected ? p.safeSoft : p.surfaceRaised,
+                borderRadius: BorderRadius.circular(AppRadius.tile + 2),
+                border: Border.all(
+                  color: selected ? p.safe : Colors.transparent,
+                  width: 1.6,
+                ),
+              ),
+              child: Column(
+                children: [
+                  // Mini preview of the target theme.
+                  Container(
+                    height: 74,
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: preview.bg,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: preview.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 34,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: preview.text.withValues(alpha: 0.85),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Expanded(
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: preview.surface,
+                              borderRadius: BorderRadius.circular(9),
+                              border: Border.all(color: preview.border),
+                            ),
+                            padding: const EdgeInsets.symmetric(horizontal: 7),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 12,
+                                  height: 12,
+                                  decoration: BoxDecoration(
+                                    color: preview.safe,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Container(
+                                    height: 6,
+                                    decoration: BoxDecoration(
+                                      color: preview.textMuted
+                                          .withValues(alpha: 0.5),
+                                      borderRadius: BorderRadius.circular(3),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        icon,
+                        size: 18,
+                        color: selected ? p.safe : p.textMuted,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        title,
+                        style: TextStyle(
+                          color: selected ? p.text : p.textMuted,
+                          fontSize: 13.5,
+                          fontWeight:
+                              selected ? FontWeight.w700 : FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -344,60 +387,63 @@ extension _SettingsScreenExtension on _MainScreenState {
     required IconData icon,
     required String title,
     required bool selected,
-    required Color color,
     required VoidCallback onTap,
   }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 250),
-          padding: const EdgeInsets.symmetric(
-            horizontal: 13,
-            vertical: 13,
-          ),
-          decoration: BoxDecoration(
-            color: selected
-                ? color.withValues(alpha: 0.10)
-                : mutedColor.withValues(alpha: 0.04),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color:
-                  selected ? color.withValues(alpha: 0.35) : Colors.transparent,
-            ),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                icon,
-                color: selected ? color : mutedColor,
-                size: 21,
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: title,
+      child: ExcludeSemantics(
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(AppRadius.tile),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 250),
+              constraints: const BoxConstraints(minHeight: 52),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: selected ? p.safeSoft : p.surfaceRaised,
+                borderRadius: BorderRadius.circular(AppRadius.tile),
+                border: Border.all(
+                  color: selected ? p.safe : Colors.transparent,
+                  width: 1.4,
+                ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    color: textColor,
-                    fontSize: 14,
-                    fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+              child: Row(
+                children: [
+                  Icon(
+                    icon,
+                    color: selected ? p.safe : p.textMuted,
+                    size: 21,
                   ),
-                ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: TextStyle(
+                        color: p.text,
+                        fontSize: 14.5,
+                        fontWeight:
+                            selected ? FontWeight.w700 : FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 200),
+                    child: Icon(
+                      selected
+                          ? Icons.check_circle_rounded
+                          : Icons.radio_button_unchecked_rounded,
+                      key: ValueKey(selected),
+                      color: selected ? p.safe : p.textMuted,
+                      size: 22,
+                    ),
+                  ),
+                ],
               ),
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 200),
-                child: Icon(
-                  selected
-                      ? Icons.radio_button_checked_rounded
-                      : Icons.radio_button_off_rounded,
-                  key: ValueKey(selected),
-                  color: selected ? color : mutedColor,
-                  size: 21,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),

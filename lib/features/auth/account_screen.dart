@@ -7,6 +7,8 @@ import '../sync/sync_service.dart';
 import '../sync/sync_status.dart';
 import 'auth_repository.dart';
 import 'auth_user.dart';
+import '../../theme/app_theme.dart';
+import '../../theme/app_widgets.dart';
 import 'auth_widgets.dart';
 
 class AccountScreen extends StatefulWidget {
@@ -98,7 +100,7 @@ class _AccountScreenState extends State<AccountScreen> {
             onPressed: () => Navigator.of(context).pop(true),
             child: Text(
               _tr('خروج', 'Log out'),
-              style: const TextStyle(color: authRed),
+              style: TextStyle(color: AuthPalette(widget.isDark).danger),
             ),
           ),
         ],
@@ -155,7 +157,7 @@ class _AccountScreenState extends State<AccountScreen> {
             onPressed: () => Navigator.of(context).pop(true),
             child: Text(
               _tr('حذف', 'Delete'),
-              style: const TextStyle(color: authRed),
+              style: TextStyle(color: AuthPalette(widget.isDark).danger),
             ),
           ),
         ],
@@ -237,18 +239,12 @@ class _AccountScreenState extends State<AccountScreen> {
                     children: [
                       Row(
                         children: [
-                          Container(
-                            width: 52,
-                            height: 52,
-                            decoration: BoxDecoration(
-                              color: authGreen.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            child: const Icon(
-                              Icons.person_rounded,
-                              color: authGreen,
-                              size: 29,
-                            ),
+                          IconBadge(
+                            icon: Icons.person_rounded,
+                            color: palette.safe,
+                            size: 56,
+                            iconSize: 30,
+                            radius: 18,
                           ),
                           const SizedBox(width: 12),
                           Expanded(
@@ -309,7 +305,7 @@ class _AccountScreenState extends State<AccountScreen> {
                         _syncStateLabel(syncState),
                         style: TextStyle(
                           color: syncState == SyncState.error
-                              ? authRed
+                              ? palette.danger
                               : palette.muted,
                           fontSize: 12.5,
                           height: 1.4,
@@ -339,14 +335,17 @@ class _AccountScreenState extends State<AccountScreen> {
                           label: Text(_tr('مزامنة الآن', 'Sync now')),
                           style: OutlinedButton.styleFrom(
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius: BorderRadius.circular(AppRadius.badge + 2),
                             ),
                           ),
                         ),
                       ),
                       if (syncing) ...[
                         const SizedBox(height: 12),
-                        const LinearProgressIndicator(color: authGreen),
+                        LinearProgressIndicator(
+                          color: palette.safe,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
                       ],
                     ],
                   ),
@@ -367,7 +366,7 @@ class _AccountScreenState extends State<AccountScreen> {
                             foregroundColor: palette.text,
                             side: BorderSide(color: palette.border),
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius: BorderRadius.circular(AppRadius.badge + 2),
                             ),
                           ),
                         ),
@@ -382,16 +381,19 @@ class _AccountScreenState extends State<AccountScreen> {
                             _tr('حذف الحساب', 'Delete account'),
                           ),
                           style: TextButton.styleFrom(
-                            foregroundColor: authRed,
+                            foregroundColor: palette.danger,
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius: BorderRadius.circular(AppRadius.badge + 2),
                             ),
                           ),
                         ),
                       ),
                       if (_busy) ...[
                         const SizedBox(height: 12),
-                        const LinearProgressIndicator(color: authGreen),
+                        LinearProgressIndicator(
+                          color: palette.safe,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
                       ],
                     ],
                   ),
@@ -405,14 +407,8 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 
   Widget _card(AuthPalette palette, {required Widget child}) {
-    return Container(
-      width: double.infinity,
+    return AppCard(
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: palette.card,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: palette.border),
-      ),
       child: child,
     );
   }
@@ -425,7 +421,7 @@ class _AccountScreenState extends State<AccountScreen> {
   }) {
     return Row(
       children: [
-        Icon(icon, color: authGreen, size: 21),
+        Icon(icon, color: palette.safe, size: 21),
         const SizedBox(width: 10),
         Expanded(
           child: Column(

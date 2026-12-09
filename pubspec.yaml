@@ -27,3 +27,15 @@ flutter:
   # AI model used by the native Kotlin crash classifier.
   assets:
     - assets/models/
+
+  # IBM Plex Sans Arabic (SIL OFL) - the app-wide font, see lib/theme/app_theme.dart.
+  fonts:
+    - family: IBMPlexSansArabic
+      fonts:
+        - asset: assets/fonts/IBMPlexSansArabic-Regular.ttf
+        - asset: assets/fonts/IBMPlexSansArabic-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/IBMPlexSansArabic-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/IBMPlexSansArabic-Bold.ttf
+          weight: 700

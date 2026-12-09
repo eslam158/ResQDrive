@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../data/data.dart';
+import '../../theme/app_theme.dart';
+import '../../theme/app_widgets.dart';
 
 /// Alert-related settings bound to [SettingsRepository] (Phase 10).
 ///
@@ -25,7 +27,8 @@ class AlertSettingsSection extends StatefulWidget {
 }
 
 class _AlertSettingsSectionState extends State<AlertSettingsSection> {
-  static const _green = Color(0xFF16A36A);
+  AppPalette get _p => AppPalette.byMode(widget.isDark);
+  Color get _green => _p.safe;
 
   late AppSettings _settings;
   late double _countdown;
@@ -33,11 +36,8 @@ class _AlertSettingsSectionState extends State<AlertSettingsSection> {
   final _nameFocus = FocusNode();
   StreamSubscription<AppSettings>? _subscription;
 
-  Color get _card => widget.isDark ? const Color(0xFF1D2939) : Colors.white;
-  Color get _text =>
-      widget.isDark ? const Color(0xFFF5F7FA) : const Color(0xFF101827);
-  Color get _muted =>
-      widget.isDark ? const Color(0xFF98A2B3) : const Color(0xFF667085);
+  Color get _text => _p.text;
+  Color get _muted => _p.textMuted;
 
   String _tr(String ar, String en) => widget.isArabic ? ar : en;
 
@@ -115,31 +115,26 @@ class _AlertSettingsSectionState extends State<AlertSettingsSection> {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(17),
-      decoration: BoxDecoration(
-        color: _card,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: _muted.withValues(alpha: 0.12)),
-      ),
+    return AppCard(
+      padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(
-                Icons.notifications_active_outlined,
+              IconBadge(
+                icon: Icons.notifications_active_outlined,
                 color: _green,
-                size: 23,
+                size: 38,
+                iconSize: 21,
               ),
-              const SizedBox(width: 11),
+              const SizedBox(width: 12),
               Text(
-                _tr('إعدادات التنبيه', 'Alert Settings'),
+                _tr('إعدادات التنبيه', 'Alert settings'),
                 style: TextStyle(
                   color: _text,
                   fontSize: 16,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ],
@@ -162,10 +157,10 @@ class _AlertSettingsSectionState extends State<AlertSettingsSection> {
                   '${_countdown.round()} ثانية',
                   '${_countdown.round()} s',
                 ),
-                style: const TextStyle(
+                style: TextStyle(
                   color: _green,
                   fontSize: 14,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ],
@@ -176,7 +171,6 @@ class _AlertSettingsSectionState extends State<AlertSettingsSection> {
             min: 5,
             max: 30,
             divisions: 25,
-            activeColor: _green,
             label: '${_countdown.round()}',
             onChanged: _setCountdown,
             onChangeEnd: _persistCountdown,
@@ -214,28 +208,11 @@ class _AlertSettingsSectionState extends State<AlertSettingsSection> {
             onSubmitted: (_) => _saveName(),
             decoration: InputDecoration(
               hintText: _tr('الاسم الذي يظهر في التنبيه', 'Name shown in alerts'),
-              hintStyle: TextStyle(color: _muted, fontSize: 12.5),
-              prefixIcon: Icon(Icons.person_outline_rounded, color: _muted),
+              prefixIcon: const Icon(Icons.person_outline_rounded),
               suffixIcon: IconButton(
                 tooltip: _tr('حفظ الاسم', 'Save name'),
                 onPressed: _saveName,
-                icon: const Icon(Icons.check_rounded, color: _green),
-              ),
-              filled: true,
-              fillColor: widget.isDark
-                  ? const Color(0xFF101827).withValues(alpha: 0.55)
-                  : const Color(0xFFF5F7FA),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: BorderSide(color: _muted.withValues(alpha: 0.20)),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: BorderSide(color: _muted.withValues(alpha: 0.20)),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: _green),
+                icon: Icon(Icons.check_rounded, color: _green),
               ),
             ),
           ),
@@ -266,7 +243,6 @@ class _AlertSettingsSectionState extends State<AlertSettingsSection> {
         ),
         Switch(
           value: value,
-          activeThumbColor: _green,
           onChanged: onChanged,
         ),
       ],

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../data/data.dart';
+import '../../theme/app_theme.dart';
+import '../../theme/app_widgets.dart';
 
 /// Emergency contacts manager (Phase 10).
 ///
@@ -26,18 +28,15 @@ class EmergencyContactsScreen extends StatefulWidget {
 }
 
 class _EmergencyContactsScreenState extends State<EmergencyContactsScreen> {
-  static const _green = Color(0xFF16A36A);
-  static const _red = Color(0xFFF04438);
-
   ContactsRepository get _contacts => widget.localData.contacts;
 
-  Color get _bg =>
-      widget.isDark ? const Color(0xFF101827) : const Color(0xFFF5F7FA);
-  Color get _card => widget.isDark ? const Color(0xFF1D2939) : Colors.white;
-  Color get _text =>
-      widget.isDark ? const Color(0xFFF5F7FA) : const Color(0xFF101827);
-  Color get _muted =>
-      widget.isDark ? const Color(0xFF98A2B3) : const Color(0xFF667085);
+  AppPalette get _p => AppPalette.byMode(widget.isDark);
+  Color get _green => _p.safe;
+  Color get _red => _p.danger;
+  Color get _bg => _p.bg;
+  Color get _card => _p.surface;
+  Color get _text => _p.text;
+  Color get _muted => _p.textMuted;
 
   String _tr(String ar, String en) => widget.isArabic ? ar : en;
 
@@ -45,8 +44,13 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message),
-        backgroundColor: _red,
+        content: Row(
+          children: [
+            Icon(Icons.error_outline_rounded, color: _red, size: 21),
+            const SizedBox(width: 10),
+            Expanded(child: Text(message)),
+          ],
+        ),
       ),
     );
   }
@@ -67,28 +71,24 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        backgroundColor: _card,
-        title: Text(
-          _tr('حذف جهة الاتصال', 'Delete Contact'),
-          style: TextStyle(color: _text),
-        ),
+        title: Text(_tr('حذف جهة الاتصال', 'Delete contact')),
         content: Text(
           _tr(
             'هل تريد حذف ${contact.name}؟',
             'Delete ${contact.name}?',
           ),
-          style: TextStyle(color: _text),
         ),
         actions: [
           TextButton(
+            style: TextButton.styleFrom(foregroundColor: _muted),
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: Text(_tr('إلغاء', 'Cancel')),
           ),
-          ElevatedButton(
+          FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: ElevatedButton.styleFrom(
+            style: FilledButton.styleFrom(
               backgroundColor: _red,
-              foregroundColor: Colors.white,
+              foregroundColor: _p.onDanger,
             ),
             child: Text(_tr('حذف', 'Delete')),
           ),
@@ -127,20 +127,18 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen> {
           foregroundColor: _text,
           elevation: 0,
           title: Text(
-            _tr('جهات اتصال الطوارئ', 'Emergency Contacts'),
+            _tr('جهات اتصال الطوارئ', 'Emergency contacts'),
             style: TextStyle(
               color: _text,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
             ),
           ),
         ),
         floatingActionButton: FloatingActionButton.extended(
           key: const ValueKey('add_contact_button'),
           onPressed: () => unawaited(_showContactDialog()),
-          backgroundColor: _green,
-          foregroundColor: Colors.white,
           icon: const Icon(Icons.person_add_alt_1_rounded),
-          label: Text(_tr('إضافة جهة اتصال', 'Add Contact')),
+          label: Text(_tr('إضافة جهة اتصال', 'Add contact')),
         ),
         body: StreamBuilder<List<EmergencyContact>>(
           stream: _contacts.watchAll(),
@@ -151,17 +149,14 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-                  child: Text(
-                    _tr(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                  child: StatusPill(
+                    label: _tr(
                       '$active من ${ContactsRepository.maxActiveContacts} نشطة',
                       '$active of ${ContactsRepository.maxActiveContacts} active',
                     ),
-                    style: TextStyle(
-                      color: _muted,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
+                    color: active == 0 ? _p.warn : _green,
+                    icon: Icons.people_alt_outlined,
                   ),
                 ),
                 Expanded(
@@ -169,18 +164,30 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen> {
                       ? Center(
                           child: Padding(
                             padding: const EdgeInsets.all(28),
-                            child: Text(
-                              _tr(
-                                'لا توجد جهات اتصال بعد. أضف جهة واحدة على الأقل '
-                                'لاختبار التنبيهات.',
-                                'No contacts yet. Add at least one to test alerts.',
-                              ),
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: _muted,
-                                fontSize: 14,
-                                height: 1.5,
-                              ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconBadge(
+                                  icon: Icons.group_add_outlined,
+                                  color: _green,
+                                  size: 72,
+                                  radius: 24,
+                                ),
+                                const SizedBox(height: 18),
+                                Text(
+                                  _tr(
+                                    'لا توجد جهات اتصال بعد. أضف جهة واحدة على الأقل '
+                                    'لاختبار التنبيهات.',
+                                    'No contacts yet. Add at least one to test alerts.',
+                                  ),
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: _muted,
+                                    fontSize: 14,
+                                    height: 1.6,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         )
@@ -206,33 +213,31 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen> {
     EmergencyContact contact,
     int index,
   ) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: AppCard(
       padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
-      decoration: BoxDecoration(
-        color: _card,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: contact.isActive
-              ? _green.withValues(alpha: 0.28)
-              : _muted.withValues(alpha: 0.15),
-        ),
-      ),
+      radius: AppRadius.card - 4,
+      borderColor: contact.isActive
+          ? _green.withValues(alpha: 0.35)
+          : _p.border,
       child: Row(
         children: [
           Container(
-            width: 38,
-            height: 38,
+            width: 42,
+            height: 42,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: _green.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(12),
+              color: (contact.isActive ? _green : _muted)
+                  .withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(14),
             ),
             child: Text(
               '${contact.priority}',
-              style: const TextStyle(
-                color: _green,
-                fontWeight: FontWeight.w800,
+              style: TextStyle(
+                color: contact.isActive ? _green : _muted,
+                fontWeight: FontWeight.w700,
+                fontSize: 16,
               ),
             ),
           ),
@@ -261,7 +266,6 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen> {
           ),
           Switch(
             value: contact.isActive,
-            activeThumbColor: _green,
             onChanged: (_) => _toggleActive(contact),
           ),
           PopupMenuButton<String>(
@@ -302,12 +306,13 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen> {
                 value: 'delete',
                 child: Text(
                   _tr('حذف', 'Delete'),
-                  style: const TextStyle(color: _red),
+                  style: TextStyle(color: _red),
                 ),
               ),
             ],
           ),
         ],
+      ),
       ),
     );
   }
@@ -333,19 +338,15 @@ class _ContactDialog extends StatefulWidget {
 }
 
 class _ContactDialogState extends State<_ContactDialog> {
-  static const _green = Color(0xFF16A36A);
-  static const _red = Color(0xFFF04438);
-
   late final TextEditingController _name;
   late final TextEditingController _phone;
   String? _error;
   bool _saving = false;
 
-  Color get _card => widget.isDark ? const Color(0xFF1D2939) : Colors.white;
-  Color get _text =>
-      widget.isDark ? const Color(0xFFF5F7FA) : const Color(0xFF101827);
-  Color get _muted =>
-      widget.isDark ? const Color(0xFF98A2B3) : const Color(0xFF667085);
+  AppPalette get _p => AppPalette.byMode(widget.isDark);
+  Color get _red => _p.danger;
+  Color get _text => _p.text;
+  Color get _muted => _p.textMuted;
 
   String _tr(String ar, String en) => widget.isArabic ? ar : en;
 
@@ -400,12 +401,10 @@ class _ContactDialogState extends State<_ContactDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      backgroundColor: _card,
       title: Text(
         widget.existing == null
-            ? _tr('إضافة جهة اتصال', 'Add Contact')
-            : _tr('تعديل جهة الاتصال', 'Edit Contact'),
-        style: TextStyle(color: _text),
+            ? _tr('إضافة جهة اتصال', 'Add contact')
+            : _tr('تعديل جهة الاتصال', 'Edit contact'),
       ),
       content: SingleChildScrollView(
         child: Column(
@@ -419,7 +418,7 @@ class _ContactDialogState extends State<_ContactDialog> {
               style: TextStyle(color: _text),
               decoration: InputDecoration(
                 labelText: _tr('الاسم', 'Name'),
-                labelStyle: TextStyle(color: _muted),
+                prefixIcon: const Icon(Icons.person_outline_rounded),
               ),
             ),
             const SizedBox(height: 12),
@@ -431,7 +430,7 @@ class _ContactDialogState extends State<_ContactDialog> {
               decoration: InputDecoration(
                 labelText: _tr('رقم الهاتف', 'Phone'),
                 hintText: '01200000000',
-                labelStyle: TextStyle(color: _muted),
+                prefixIcon: const Icon(Icons.phone_outlined),
               ),
               onSubmitted: (_) => _save(),
             ),
@@ -439,7 +438,7 @@ class _ContactDialogState extends State<_ContactDialog> {
               const SizedBox(height: 12),
               Text(
                 _error!,
-                style: const TextStyle(
+                style: TextStyle(
                   color: _red,
                   fontSize: 12.5,
                   height: 1.4,
@@ -451,16 +450,13 @@ class _ContactDialogState extends State<_ContactDialog> {
       ),
       actions: [
         TextButton(
+          style: TextButton.styleFrom(foregroundColor: _muted),
           onPressed: _saving ? null : () => Navigator.of(context).pop(),
           child: Text(_tr('إلغاء', 'Cancel')),
         ),
-        ElevatedButton(
+        FilledButton(
           key: const ValueKey('contact_save_button'),
           onPressed: _saving ? null : _save,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: _green,
-            foregroundColor: Colors.white,
-          ),
           child: Text(_tr('حفظ', 'Save')),
         ),
       ],

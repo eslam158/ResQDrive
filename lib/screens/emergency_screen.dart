@@ -14,15 +14,15 @@ extension _EmergencyScreenExtension on _MainScreenState {
     final busy = _emergencyActionBusy;
 
     final phaseColor = switch (phase) {
-      EmergencyPhase.idle => _MainScreenState.green,
-      EmergencyPhase.completed => _MainScreenState.green,
+      EmergencyPhase.idle => p.safe,
+      EmergencyPhase.completed => p.safe,
       EmergencyPhase.cancelled => mutedColor,
-      EmergencyPhase.error => _MainScreenState.red,
+      EmergencyPhase.error => p.danger,
       EmergencyPhase.preparing ||
       EmergencyPhase.countdown ||
       EmergencyPhase.awaitingConfirmation ||
       EmergencyPhase.helpConfirmed =>
-        _MainScreenState.red,
+        p.danger,
     };
 
     return SingleChildScrollView(
@@ -43,56 +43,48 @@ extension _EmergencyScreenExtension on _MainScreenState {
             liveRegion: true,
             label: _emergencyPhaseTitle(phase),
             value: _emergencyPhaseSubtitle(phase),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: phaseColor.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: phaseColor.withValues(alpha: 0.28)),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 64,
-                    height: 64,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: phaseColor.withValues(alpha: 0.14),
-                    ),
-                    child: Icon(
-                      _emergencyPhaseIcon(phase),
+            child: ExcludeSemantics(
+              child: AppCard(
+                padding: const EdgeInsets.all(20),
+                color: phaseColor.withValues(alpha: p.isDark ? 0.10 : 0.08),
+                borderColor: phaseColor.withValues(alpha: 0.32),
+                glow: isIdle ? null : phaseColor,
+                child: Row(
+                  children: [
+                    IconBadge(
+                      icon: _emergencyPhaseIcon(phase),
                       color: phaseColor,
-                      size: 34,
-                      semanticLabel: _emergencyPhaseTitle(phase),
+                      size: 60,
+                      iconSize: 31,
+                      radius: 20,
                     ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _emergencyPhaseTitle(phase),
-                          style: TextStyle(
-                            color: textColor,
-                            fontSize: 20,
-                            fontWeight: FontWeight.w800,
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _emergencyPhaseTitle(phase),
+                            style: TextStyle(
+                              color: textColor,
+                              fontSize: 19,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          _emergencyPhaseSubtitle(phase),
-                          style: TextStyle(
-                            color: mutedColor,
-                            fontSize: 12.5,
-                            height: 1.5,
+                          const SizedBox(height: 6),
+                          Text(
+                            _emergencyPhaseSubtitle(phase),
+                            style: TextStyle(
+                              color: mutedColor,
+                              fontSize: 12.5,
+                              height: 1.55,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -100,7 +92,7 @@ extension _EmergencyScreenExtension on _MainScreenState {
             const SizedBox(height: 12),
             _emergencyBanner(
               icon: Icons.science_outlined,
-              color: _MainScreenState.orange,
+              color: p.warn,
               text: tr(
                 'وضع المحاكاة — لن يتم إرسال SMS حقيقي.',
                 'Simulation mode — no real SMS is sent.',
@@ -124,7 +116,7 @@ extension _EmergencyScreenExtension on _MainScreenState {
             const SizedBox(height: 14),
             _emergencyBanner(
               icon: Icons.hourglass_top_rounded,
-              color: _MainScreenState.orange,
+              color: p.warn,
               text: tr('جارٍ تنفيذ الإجراء... يرجى الانتظار.',
                   'Processing action... please wait.'),
             ),
@@ -133,7 +125,7 @@ extension _EmergencyScreenExtension on _MainScreenState {
             const SizedBox(height: 14),
             _emergencyBanner(
               icon: Icons.error_outline_rounded,
-              color: _MainScreenState.red,
+              color: p.danger,
               text: state.errorMessage!,
             ),
           ],
@@ -141,7 +133,7 @@ extension _EmergencyScreenExtension on _MainScreenState {
             const SizedBox(height: 14),
             _emergencyBanner(
               icon: Icons.group_off_outlined,
-              color: _MainScreenState.orange,
+              color: p.warn,
               text: tr(
                 'لا توجد جهات اتصال للطوارئ. أضف جهة اتصال واحدة على الأقل قبل الاعتماد على التنبيهات.',
                 'No emergency contacts are available. Add at least one contact before relying on alerts.',
@@ -154,7 +146,7 @@ extension _EmergencyScreenExtension on _MainScreenState {
             const SizedBox(height: 14),
             _emergencyBanner(
               icon: Icons.location_off_outlined,
-              color: _MainScreenState.orange,
+              color: p.warn,
               text: tr(
                 'موقع الحادث غير متاح. ستتضمن الرسالة ملاحظة واضحة بعدم توفر الموقع.',
                 'Incident location is unavailable. Messages will include an explicit unavailable-location note.',
@@ -168,7 +160,7 @@ extension _EmergencyScreenExtension on _MainScreenState {
               style: TextStyle(
                 color: textColor,
                 fontSize: 18,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
               ),
             ),
             const SizedBox(height: 12),
@@ -176,14 +168,14 @@ extension _EmergencyScreenExtension on _MainScreenState {
               Icons.access_time_rounded,
               tr('وقت الحادث', 'Accident Time'),
               _formatDateTime(accident.detectedAt),
-              _MainScreenState.green,
+              p.safe,
             ),
             const SizedBox(height: 12),
             infoCard(
               Icons.confirmation_number_outlined,
               tr('الرمز المرجعي', 'Reference Code'),
               accident.referenceCode,
-              _MainScreenState.orange,
+              p.warn,
             ),
             const SizedBox(height: 12),
             infoCard(
@@ -194,8 +186,8 @@ extension _EmergencyScreenExtension on _MainScreenState {
                       '${accident.lng!.toStringAsFixed(5)}'
                   : tr('غير متاح', 'Unavailable'),
               (accident.lat != null && accident.lng != null)
-                  ? _MainScreenState.green
-                  : _MainScreenState.orange,
+                  ? p.safe
+                  : p.warn,
             ),
           ],
           const SizedBox(height: 26),
@@ -207,7 +199,7 @@ extension _EmergencyScreenExtension on _MainScreenState {
                   style: TextStyle(
                     color: textColor,
                     fontSize: 18,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
@@ -232,9 +224,9 @@ extension _EmergencyScreenExtension on _MainScreenState {
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
                 color: cardColor,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(AppRadius.tile),
                 border: Border.all(
-                  color: _MainScreenState.orange.withValues(alpha: 0.3),
+                  color: p.warn.withValues(alpha: 0.3),
                 ),
               ),
               child: Text(
@@ -259,7 +251,7 @@ extension _EmergencyScreenExtension on _MainScreenState {
               style: TextStyle(
                 color: textColor,
                 fontSize: 18,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
               ),
             ),
             const SizedBox(height: 10),
@@ -268,7 +260,7 @@ extension _EmergencyScreenExtension on _MainScreenState {
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: cardColor,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(AppRadius.tile),
                 border: Border.all(
                   color: mutedColor.withValues(alpha: 0.18),
                 ),
@@ -295,8 +287,8 @@ extension _EmergencyScreenExtension on _MainScreenState {
                           'تنبيه: قد تستخدم هذه الرسالة ${metrics.segmentCount} أجزاء SMS (${metrics.encoding}).',
                           'Warning: this message may use ${metrics.segmentCount} SMS segments (${metrics.encoding}).',
                         ),
-                        style: const TextStyle(
-                          color: Color(0xFFF59E0B),
+                        style: TextStyle(
+                          color: p.warn,
                           fontSize: 11.5,
                           fontWeight: FontWeight.w700,
                         ),
@@ -314,7 +306,7 @@ extension _EmergencyScreenExtension on _MainScreenState {
               style: TextStyle(
                 color: textColor,
                 fontSize: 18,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
               ),
             ),
             const SizedBox(height: 10),
@@ -337,7 +329,7 @@ extension _EmergencyScreenExtension on _MainScreenState {
           _emergencyPrimaryAction(
             tr('أنا بخير', 'I am OK'),
             Icons.check_circle_outline_rounded,
-            _MainScreenState.green,
+            p.safe,
             busy ? null : () => unawaited(cancelAlert()),
             busy: busy,
             semanticHint: tr('يلغي تنبيه الطوارئ الحالي.',
@@ -359,7 +351,7 @@ extension _EmergencyScreenExtension on _MainScreenState {
           _emergencyPrimaryAction(
             tr('أنا بخير الآن', 'I am safe now'),
             Icons.verified_rounded,
-            _MainScreenState.green,
+            p.safe,
             busy ? null : () => unawaited(completeEmergency()),
             busy: busy,
             semanticHint: tr(
@@ -402,7 +394,7 @@ extension _EmergencyScreenExtension on _MainScreenState {
           _emergencyPrimaryAction(
             tr('إعادة تعيين', 'Reset'),
             Icons.refresh_rounded,
-            _MainScreenState.green,
+            p.safe,
             busy ? null : () => unawaited(resetEmergency()),
             busy: busy,
           ),
@@ -414,7 +406,7 @@ extension _EmergencyScreenExtension on _MainScreenState {
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: cardColor,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(AppRadius.tile),
               border: Border.all(color: mutedColor.withValues(alpha: 0.18)),
             ),
             child: Text(
@@ -435,7 +427,7 @@ extension _EmergencyScreenExtension on _MainScreenState {
     final subtitle =
         contact.relationship == null || contact.relationship!.isEmpty
             ? contact.phoneDisplay
-            : '${contact.phoneDisplay} ? ${contact.relationship}';
+            : '${contact.phoneDisplay} • ${contact.relationship}';
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Semantics(
@@ -450,9 +442,9 @@ extension _EmergencyScreenExtension on _MainScreenState {
         child: Material(
           color: cardColor,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(AppRadius.tile),
             side: BorderSide(
-              color: (selected ? _MainScreenState.green : mutedColor)
+              color: (selected ? p.safe : mutedColor)
                   .withValues(alpha: 0.24),
             ),
           ),
@@ -461,7 +453,7 @@ extension _EmergencyScreenExtension on _MainScreenState {
             value: selected,
             onChanged:
                 canEdit ? (_) => toggleEmergencyContact(contact.id) : null,
-            activeColor: _MainScreenState.green,
+            activeColor: p.safe,
             controlAffinity: ListTileControlAffinity.leading,
             contentPadding:
                 const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -489,10 +481,10 @@ extension _EmergencyScreenExtension on _MainScreenState {
     final color = switch (alert.status) {
       AlertStatus.sentToCarrier ||
       AlertStatus.delivered =>
-        _MainScreenState.green,
-      AlertStatus.failed || AlertStatus.abandoned => _MainScreenState.red,
+        p.safe,
+      AlertStatus.failed || AlertStatus.abandoned => p.danger,
       AlertStatus.cancelled => mutedColor,
-      _ => _MainScreenState.orange,
+      _ => p.warn,
     };
     final statusLabel = _emergencyAlertStatusLabel(alert.status);
 
@@ -505,7 +497,7 @@ extension _EmergencyScreenExtension on _MainScreenState {
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: cardColor,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(AppRadius.tile),
           border: Border.all(color: color.withValues(alpha: 0.25)),
         ),
         child: Row(
@@ -568,27 +560,34 @@ extension _EmergencyScreenExtension on _MainScreenState {
   Widget _emergencyCountdownRing(int seconds) {
     final label =
         tr('الوقت المتبقي $seconds ثانية', '$seconds seconds remaining');
+    final total = countdownSeconds < 1 ? 1 : countdownSeconds;
     return Semantics(
       liveRegion: true,
       label: label,
-      child: Container(
-        width: 140,
-        height: 140,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: _MainScreenState.red.withValues(alpha: 0.08),
-          border: Border.all(color: _MainScreenState.red, width: 5),
-        ),
-        child: Center(
-          child: ExcludeSemantics(
-            child: Text(
-              '$seconds',
-              style: const TextStyle(
-                color: _MainScreenState.red,
-                fontSize: 52,
-                fontWeight: FontWeight.w900,
+      child: ExcludeSemantics(
+        child: CountdownRing(
+          progress: (seconds / total).clamp(0.0, 1.0).toDouble(),
+          color: p.danger,
+          size: 168,
+          strokeWidth: 11,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '$seconds',
+                style: TextStyle(
+                  color: textColor,
+                  fontSize: 54,
+                  height: 1.1,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
-            ),
+              Text(
+                tr('ثانية', 'seconds'),
+                style: TextStyle(color: mutedColor, fontSize: 12),
+              ),
+            ],
           ),
         ),
       ),
@@ -600,27 +599,7 @@ extension _EmergencyScreenExtension on _MainScreenState {
     required Color color,
     required String text,
   }) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: color.withValues(alpha: 0.22)),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, color: color, size: 22),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              text,
-              style: TextStyle(color: textColor, fontSize: 12, height: 1.5),
-            ),
-          ),
-        ],
-      ),
-    );
+    return AppBanner(icon: icon, color: color, text: text);
   }
 
   Future<void> _confirmEmergencyCallAmbulance() async {
@@ -629,21 +608,32 @@ extension _EmergencyScreenExtension on _MainScreenState {
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: Text(tr('Call ambulance?', 'Call ambulance?')),
+          title: Row(
+            children: [
+              IconBadge(icon: Icons.call_rounded, color: p.danger, size: 42),
+              const SizedBox(width: 12),
+              Expanded(child: Text(tr('الاتصال بالإسعاف؟', 'Call ambulance?'))),
+            ],
+          ),
           content: Text(
             tr(
-              'This will open the dialer for 123. The call will NOT be placed automatically. Press Call yourself to confirm.',
+              'سيتم فتح تطبيق الاتصال على الرقم 123. لن يتم إجراء المكالمة تلقائياً؛ اضغط زر الاتصال بنفسك للتأكيد.',
               'This will open the dialer for 123. The call will NOT be placed automatically. Press Call yourself to confirm.',
             ),
           ),
           actions: [
             TextButton(
+              style: TextButton.styleFrom(foregroundColor: p.textMuted),
               onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: Text(tr('Cancel', 'Cancel')),
+              child: Text(tr('إلغاء', 'Cancel')),
             ),
             FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: p.danger,
+                foregroundColor: p.onDanger,
+              ),
               onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: Text(tr('Open dialer', 'Open dialer')),
+              child: Text(tr('فتح الاتصال', 'Open dialer')),
             ),
           ],
         );
@@ -658,13 +648,21 @@ extension _EmergencyScreenExtension on _MainScreenState {
         SnackBar(
           content: Text(
             opened
-                ? tr('Dialer opened for 123. Call completion is not confirmed.', 'Dialer opened for 123. Call completion is not confirmed.')
-                : tr('Could not open dialer. Call 123 manually if you can.', 'Could not open dialer. Call 123 manually if you can.'),
+                ? tr(
+                    'تم فتح تطبيق الاتصال على 123. لم يتم تأكيد إتمام المكالمة.',
+                    'Dialer opened for 123. Call completion is not confirmed.',
+                  )
+                : tr(
+                    'تعذر فتح تطبيق الاتصال. اتصل بـ 123 يدوياً إن استطعت.',
+                    'Could not open dialer. Call 123 manually if you can.',
+                  ),
           ),
         ),
       );
     });
-  }  Widget _emergencyPrimaryAction(
+  }
+
+  Widget _emergencyPrimaryAction(
     String label,
     IconData icon,
     Color color,
@@ -672,6 +670,7 @@ extension _EmergencyScreenExtension on _MainScreenState {
     bool busy = false,
     String? semanticHint,
   }) {
+    final foreground = color == p.danger ? p.onDanger : p.onSafe;
     return Semantics(
       button: true,
       enabled: onPressed != null,
@@ -679,27 +678,29 @@ extension _EmergencyScreenExtension on _MainScreenState {
       hint: semanticHint,
       child: SizedBox(
         width: double.infinity,
-        height: 56,
+        height: 58,
         child: ElevatedButton.icon(
           onPressed: onPressed,
           icon: busy
-              ? const SizedBox(
+              ? SizedBox(
                   width: 20,
                   height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.2,
+                    color: foreground,
+                  ),
                 )
               : Icon(icon, size: 22),
           label: Text(
             label,
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+            style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
           ),
           style: ElevatedButton.styleFrom(
             backgroundColor: color,
-            foregroundColor: Colors.white,
-            minimumSize: const Size(double.infinity, 56),
-            elevation: 0,
+            foregroundColor: foreground,
+            minimumSize: const Size(double.infinity, 58),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(20),
             ),
           ),
         ),
@@ -727,16 +728,17 @@ extension _EmergencyScreenExtension on _MainScreenState {
           icon: Icon(icon, size: 21),
           label: Text(
             label,
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+            style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
           ),
           style: OutlinedButton.styleFrom(
-            foregroundColor: _MainScreenState.red,
+            foregroundColor: p.danger,
             minimumSize: const Size(double.infinity, 56),
             side: BorderSide(
-              color: _MainScreenState.red.withValues(alpha: 0.5),
+              color: p.danger.withValues(alpha: 0.5),
+              width: 1.3,
             ),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(20),
             ),
           ),
         ),

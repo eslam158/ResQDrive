@@ -1,28 +1,35 @@
 import 'package:flutter/material.dart';
 
 import '../../data/util/result.dart';
+import '../../theme/app_theme.dart';
+import '../../theme/app_widgets.dart';
 
-const Color authGreen = Color(0xFF16A36A);
-const Color authRed = Color(0xFFF04438);
+/// Legacy constants kept for existing call sites. They point at the dark
+/// palette's accents; prefer `AuthPalette.safe` / `AuthPalette.danger`, which
+/// follow the active light/dark mode.
+const Color authGreen = Color(0xFF3DDC97);
+const Color authRed = Color(0xFFFF6B6B);
 
 String authTr(bool isArabic, String ar, String en) => isArabic ? ar : en;
 
-/// Colors copied from the existing app (no restyling of other screens).
+/// Theme-aware colours for the auth screens (backed by [AppPalette]).
 class AuthPalette {
   const AuthPalette(this.isDark);
 
   final bool isDark;
 
-  Color get bg => isDark ? const Color(0xFF101827) : const Color(0xFFF5F7FA);
+  AppPalette get _p => AppPalette.byMode(isDark);
 
-  Color get card => isDark ? const Color(0xFF1D2939) : Colors.white;
-
-  Color get text => isDark ? const Color(0xFFF5F7FA) : const Color(0xFF101827);
-
-  Color get muted => isDark ? const Color(0xFF98A2B3) : const Color(0xFF667085);
-
-  Color get border =>
-      isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE4E7EC);
+  Color get bg => _p.bg;
+  Color get card => _p.surface;
+  Color get field => _p.surfaceRaised;
+  Color get text => _p.text;
+  Color get muted => _p.textMuted;
+  Color get border => _p.border;
+  Color get safe => _p.safe;
+  Color get onSafe => _p.onSafe;
+  Color get danger => _p.danger;
+  Color get safeSoft => _p.safeSoft;
 }
 
 class AuthPage extends StatelessWidget {
@@ -51,81 +58,81 @@ class AuthPage extends StatelessWidget {
       textDirection: isArabic ? TextDirection.rtl : TextDirection.ltr,
       child: Scaffold(
         backgroundColor: palette.bg,
-        body: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 460),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (onBack != null)
-                      Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: IconButton(
-                          onPressed: onBack,
-                          icon: Icon(
-                            Icons.arrow_back_rounded,
-                            color: palette.text,
+        body: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [
+                AppPalette.byMode(isDark).heroA.withValues(alpha: 0.9),
+                palette.bg,
+              ],
+              begin: Alignment.topCenter,
+              end: const Alignment(0, -0.2),
+            ),
+          ),
+          child: SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 460),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (onBack != null)
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: IconButton(
+                            tooltip: authTr(isArabic, 'رجوع', 'Back'),
+                            onPressed: onBack,
+                            icon: Icon(
+                              Icons.arrow_back_rounded,
+                              color: palette.text,
+                            ),
                           ),
                         ),
+                      Row(
+                        children: [
+                          IconBadge(
+                            icon: Icons.directions_car_rounded,
+                            color: palette.safe,
+                            size: 52,
+                          ),
+                          const SizedBox(width: 12),
+                          Text(
+                            'Risk Drive',
+                            style: TextStyle(
+                              color: palette.text,
+                              fontSize: 21,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
                       ),
-                    Row(
-                      children: [
-                        Container(
-                          width: 52,
-                          height: 52,
-                          decoration: BoxDecoration(
-                            color: authGreen.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: const Icon(
-                            Icons.directions_car_rounded,
-                            color: authGreen,
-                            size: 29,
-                          ),
+                      const SizedBox(height: 28),
+                      Text(
+                        title,
+                        style: TextStyle(
+                          color: palette.text,
+                          fontSize: 28,
+                          fontWeight: FontWeight.w700,
                         ),
-                        const SizedBox(width: 12),
-                        Text(
-                          'Risk Drive',
-                          style: TextStyle(
-                            color: palette.text,
-                            fontSize: 21,
-                            fontWeight: FontWeight.w900,
-                          ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        subtitle,
+                        style: TextStyle(
+                          color: palette.muted,
+                          fontSize: 14,
+                          height: 1.55,
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 28),
-                    Text(
-                      title,
-                      style: TextStyle(
-                        color: palette.text,
-                        fontSize: 27,
-                        fontWeight: FontWeight.w800,
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      subtitle,
-                      style: TextStyle(
-                        color: palette.muted,
-                        fontSize: 14,
-                        height: 1.5,
+                      const SizedBox(height: 24),
+                      AppCard(
+                        padding: const EdgeInsets.all(20),
+                        child: child,
                       ),
-                    ),
-                    const SizedBox(height: 24),
-                    Container(
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        color: palette.card,
-                        borderRadius: BorderRadius.circular(22),
-                        border: Border.all(color: palette.border),
-                      ),
-                      child: child,
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -141,84 +148,45 @@ InputDecoration authInputDecoration({
   required String label,
   IconData? icon,
 }) {
-  OutlineInputBorder border(Color color) => OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: color),
+  OutlineInputBorder border(Color color, [double width = 1]) =>
+      OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadius.tile),
+        borderSide: BorderSide(color: color, width: width),
       );
 
   return InputDecoration(
     labelText: label,
     labelStyle: TextStyle(color: palette.muted),
+    floatingLabelStyle: TextStyle(color: palette.safe),
     prefixIcon: icon == null ? null : Icon(icon, color: palette.muted),
     filled: true,
-    fillColor: palette.bg.withValues(alpha: palette.isDark ? 0.55 : 0.6),
+    fillColor: palette.field,
     border: border(palette.border),
     enabledBorder: border(palette.border),
-    focusedBorder: border(authGreen),
+    focusedBorder: border(palette.safe, 1.6),
     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
   );
 }
 
 Widget authErrorBanner(AuthPalette palette, String? message) {
   if (message == null || message.isEmpty) return const SizedBox.shrink();
-  return Container(
-    width: double.infinity,
-    margin: const EdgeInsets.only(bottom: 14),
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: authRed.withValues(alpha: 0.10),
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: authRed.withValues(alpha: 0.30)),
-    ),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Icon(Icons.error_outline_rounded, color: authRed, size: 19),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            message,
-            style: const TextStyle(
-              color: authRed,
-              fontSize: 13,
-              height: 1.4,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-      ],
+  return Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: AppBanner(
+      icon: Icons.error_outline_rounded,
+      color: palette.danger,
+      text: message,
     ),
   );
 }
 
 Widget authInfoBanner(AuthPalette palette, String message) {
-  return Container(
-    width: double.infinity,
-    margin: const EdgeInsets.only(bottom: 14),
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: authGreen.withValues(alpha: 0.10),
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: authGreen.withValues(alpha: 0.30)),
-    ),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Icon(Icons.check_circle_outline_rounded,
-            color: authGreen, size: 19),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            message,
-            style: const TextStyle(
-              color: authGreen,
-              fontSize: 13,
-              height: 1.4,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-      ],
+  return Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: AppBanner(
+      icon: Icons.check_circle_outline_rounded,
+      color: palette.safe,
+      text: message,
     ),
   );
 }

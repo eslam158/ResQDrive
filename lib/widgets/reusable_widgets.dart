@@ -1,21 +1,16 @@
 ﻿part of '../main.dart';
 
 extension _ReusableWidgetsExtension on _MainScreenState {
+  /// Card surface shared by the legacy helpers below.
   BoxDecoration get modernCardDecoration => BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: widget.isDark
-              ? Colors.white.withValues(alpha: 0.06)
-              : const Color(0xFFE4E7EC),
-        ),
+        color: p.surface,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        border: Border.all(color: p.border),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(
-              alpha: widget.isDark ? 0.12 : 0.035,
-            ),
-            blurRadius: 18,
-            offset: const Offset(0, 6),
+            color: p.shadow.withValues(alpha: p.isDark ? 0.22 : 0.07),
+            blurRadius: 22,
+            offset: const Offset(0, 8),
           ),
         ],
       );
@@ -27,136 +22,128 @@ extension _ReusableWidgetsExtension on _MainScreenState {
         Text(
           title,
           style: TextStyle(
-            color: textColor,
-            fontSize: 26,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.5,
+            color: p.text,
+            fontSize: 28,
+            fontWeight: FontWeight.w700,
+            height: 1.25,
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         Text(
           subtitle,
-          style: TextStyle(
-            color: mutedColor,
-            fontSize: 14,
-            height: 1.5,
-          ),
+          style: TextStyle(color: p.textMuted, fontSize: 14, height: 1.5),
         ),
       ],
     );
   }
 
-  Widget settingsSectionTitle(String title) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12, top: 4),
-      child: Text(
-        title,
-        style: TextStyle(
-          color: textColor,
-          fontSize: 18,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-    );
-  }
+  Widget settingsSectionTitle(String title) => SectionHeader(title);
 
+  /// Compact stat tile: tinted icon badge, muted label, bold value.
   Widget infoCard(
     IconData icon,
     String title,
     String value,
     Color iconColor,
   ) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 250),
-      curve: Curves.easeOut,
-      width: double.infinity,
-      padding: const EdgeInsets.all(18),
-      decoration: modernCardDecoration,
+    return Semantics(
+      container: true,
+      label: title,
+      value: value,
+      child: ExcludeSemantics(
+        child: AppCard(
+          padding: const EdgeInsets.all(16),
+          radius: AppRadius.card - 4,
+          child: Row(
+            children: [
+              IconBadge(icon: icon, color: iconColor, size: 46),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: p.textMuted,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      value,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: p.text,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Tappable shortcut tile.
+  Widget quickButton(
+    IconData icon,
+    String title,
+    VoidCallback onTap, {
+    String? subtitle,
+    Color? color,
+  }) {
+    final tint = color ?? p.safe;
+    return AppCard(
+      onTap: onTap,
+      padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 14),
+      radius: AppRadius.card - 4,
       child: Row(
         children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: iconColor.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(15),
-            ),
-            child: Icon(icon, color: iconColor, size: 25),
-          ),
-          const SizedBox(width: 14),
+          IconBadge(icon: icon, color: tint, size: 46),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: mutedColor,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  value,
-                  style: TextStyle(
-                    color: textColor,
+                    color: p.text,
                     fontWeight: FontWeight.w700,
-                    fontSize: 16,
+                    fontSize: 14,
                   ),
                 ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: p.textMuted, fontSize: 11.5),
+                  ),
+                ],
               ],
             ),
           ),
+          Icon(
+            widget.isArabic
+                ? Icons.chevron_left_rounded
+                : Icons.chevron_right_rounded,
+            color: p.textMuted,
+            size: 22,
+          ),
         ],
-      ),
-    );
-  }
-
-  Widget quickButton(
-    IconData icon,
-    String title,
-    VoidCallback onTap,
-  ) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Ink(
-          padding: const EdgeInsets.symmetric(
-            vertical: 20,
-            horizontal: 12,
-          ),
-          decoration: modernCardDecoration,
-          child: Column(
-            children: [
-              Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                  color: _MainScreenState.green.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Icon(
-                  icon,
-                  color: _MainScreenState.green,
-                  size: 27,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: textColor,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 14,
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

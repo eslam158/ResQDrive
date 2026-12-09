@@ -166,40 +166,29 @@ class _LoginScreenState extends State<LoginScreen> {
               child: Text(
                 authTr(
                     widget.isArabic, 'نسيت كلمة المرور؟', 'Forgot password?'),
-                style: const TextStyle(
-                  color: authGreen,
-                  fontWeight: FontWeight.w700,
-                ),
+                style: const TextStyle(fontWeight: FontWeight.w700),
               ),
             ),
           ),
           const SizedBox(height: 6),
           SizedBox(
-            height: 52,
+            height: 54,
             child: ElevatedButton(
               onPressed: _busy ? null : _signIn,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: authGreen,
-                foregroundColor: Colors.white,
-                disabledBackgroundColor: authGreen.withValues(alpha: 0.45),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(15),
-                ),
-              ),
               child: _busy
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 22,
                       height: 22,
                       child: CircularProgressIndicator(
                         strokeWidth: 2.4,
-                        color: Colors.white,
+                        color: palette.onSafe,
                       ),
                     )
                   : Text(
                       authTr(widget.isArabic, 'دخول', 'Log in'),
                       style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
             ),
@@ -217,10 +206,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 onPressed: _busy ? null : widget.onCreateAccount,
                 child: Text(
                   authTr(widget.isArabic, 'إنشاء حساب', 'Sign up'),
-                  style: const TextStyle(
-                    color: authGreen,
-                    fontWeight: FontWeight.w800,
-                  ),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
               ),
             ],

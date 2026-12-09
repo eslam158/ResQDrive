@@ -190,10 +190,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: palette.bg.withValues(
-                alpha: palette.isDark ? 0.55 : 0.6,
-              ),
-              borderRadius: BorderRadius.circular(14),
+              color: palette.field,
+              borderRadius: BorderRadius.circular(18),
               border: Border.all(color: palette.border),
             ),
             child: Column(
@@ -231,7 +229,6 @@ class _SignUpScreenState extends State<SignUpScreen> {
                             : (value) => setState(
                                   () => _consent = value ?? false,
                                 ),
-                        activeColor: authGreen,
                         materialTapTargetSize:
                             MaterialTapTargetSize.shrinkWrap,
                         visualDensity: VisualDensity.compact,
@@ -263,31 +260,23 @@ class _SignUpScreenState extends State<SignUpScreen> {
           ),
           const SizedBox(height: 20),
           SizedBox(
-            height: 52,
+            height: 54,
             child: ElevatedButton(
               onPressed: _busy ? null : _signUp,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: authGreen,
-                foregroundColor: Colors.white,
-                disabledBackgroundColor: authGreen.withValues(alpha: 0.45),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(15),
-                ),
-              ),
               child: _busy
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 22,
                       height: 22,
                       child: CircularProgressIndicator(
                         strokeWidth: 2.4,
-                        color: Colors.white,
+                        color: palette.onSafe,
                       ),
                     )
                   : Text(
                       authTr(widget.isArabic, 'إنشاء الحساب', 'Create account'),
                       style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
             ),

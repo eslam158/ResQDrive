@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:ui' show FontFeature;
+
 import 'package:flutter/material.dart';
 
 import 'data/data.dart';
@@ -15,6 +17,8 @@ import 'emergency/emergency_controller.dart';
 import 'emergency/emergency_message_builder.dart';
 import 'emergency/emergency_call_launcher.dart';
 import 'services/native_bridge.dart';
+import 'theme/app_theme.dart';
+import 'theme/app_widgets.dart';
 
 part 'screens/home_screen.dart';
 part 'screens/monitoring_screen.dart';
@@ -115,8 +119,6 @@ class _RiskDriveAppState extends State<RiskDriveApp> {
   bool isDark = true;
   bool isArabic = true;
 
-  static const Color green = Color(0xFF16A36A);
-
   @override
   void initState() {
     super.initState();
@@ -174,35 +176,14 @@ class _RiskDriveAppState extends State<RiskDriveApp> {
 
   @override
   Widget build(BuildContext context) {
-    final bg = isDark ? const Color(0xFF101827) : const Color(0xFFF5F7FA);
-    final card = isDark ? const Color(0xFF1D2939) : Colors.white;
-    final text = isDark ? const Color(0xFFF5F7FA) : const Color(0xFF101827);
-    final muted = isDark ? const Color(0xFF98A2B3) : const Color(0xFF667085);
-
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Risk Drive',
-      theme: ThemeData(
-        brightness: isDark ? Brightness.dark : Brightness.light,
-        scaffoldBackgroundColor: bg,
-        primaryColor: green,
-        cardColor: card,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: green,
-          brightness: isDark ? Brightness.dark : Brightness.light,
-        ),
-        appBarTheme: AppBarTheme(
-          backgroundColor: bg,
-          foregroundColor: text,
-          elevation: 0,
-        ),
-        bottomNavigationBarTheme: BottomNavigationBarThemeData(
-          backgroundColor: card,
-          selectedItemColor: green,
-          unselectedItemColor: muted,
-          type: BottomNavigationBarType.fixed,
-        ),
-      ),
+      theme: AppTheme.light,
+      darkTheme: AppTheme.dark,
+      themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+      themeAnimationDuration: const Duration(milliseconds: 300),
+      themeAnimationCurve: Curves.easeOutCubic,
       home: widget.auth == null
           ? MainScreen(
               isDark: isDark,
@@ -306,27 +287,18 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       widget.localData?.settings.current.safeCountdownSec ??
       AppSettings().safeCountdownSec;
 
-  // App Colors
-  static const green = Color(0xFF16A36A);
-  static const red = Color(0xFFF04438);
-  static const orange = Color(0xFFF79009);
+  // Theme tokens (light / dark come from AppTheme).
+  AppPalette get p => AppPalette.of(context);
 
   // Translation
   String tr(String ar, String en) {
     return widget.isArabic ? ar : en;
   }
 
-  // Theme Colors
-  Color get bgColor =>
-      widget.isDark ? const Color(0xFF101827) : const Color(0xFFF5F7FA);
-
-  Color get cardColor => widget.isDark ? const Color(0xFF1D2939) : Colors.white;
-
-  Color get textColor =>
-      widget.isDark ? const Color(0xFFF5F7FA) : const Color(0xFF101827);
-
-  Color get mutedColor =>
-      widget.isDark ? const Color(0xFF98A2B3) : const Color(0xFF667085);
+  Color get bgColor => p.bg;
+  Color get cardColor => p.surface;
+  Color get textColor => p.text;
+  Color get mutedColor => p.textMuted;
 
   @override
   void initState() {
@@ -575,7 +547,15 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   void _showTestError(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), backgroundColor: red),
+      SnackBar(
+        content: Row(
+          children: [
+            Icon(Icons.error_outline_rounded, color: p.danger, size: 21),
+            const SizedBox(width: 10),
+            Expanded(child: Text(message)),
+          ],
+        ),
+      ),
     );
   }
 
@@ -597,19 +577,32 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     required String title,
     required String message,
     required String confirmLabel,
-    Color confirmColor = red,
+    bool destructive = true,
   }) async {
     if (!mounted) return false;
     final result = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: Text(title),
+          title: Row(
+            children: [
+              IconBadge(
+                icon: destructive
+                    ? Icons.emergency_rounded
+                    : Icons.verified_rounded,
+                color: destructive ? p.danger : p.safe,
+                size: 42,
+              ),
+              const SizedBox(width: 12),
+              Expanded(child: Text(title)),
+            ],
+          ),
           content: SingleChildScrollView(child: Text(message)),
           actions: [
             Semantics(
               button: true,
               child: TextButton(
+                style: TextButton.styleFrom(foregroundColor: p.textMuted),
                 onPressed: () => Navigator.of(dialogContext).pop(false),
                 child: Text(tr('رجوع', 'Back')),
               ),
@@ -618,7 +611,8 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
               button: true,
               child: FilledButton(
                 style: FilledButton.styleFrom(
-                  backgroundColor: confirmColor,
+                  backgroundColor: destructive ? p.danger : p.safe,
+                  foregroundColor: destructive ? p.onDanger : p.onSafe,
                   minimumSize: const Size(48, 48),
                 ),
                 onPressed: () => Navigator.of(dialogContext).pop(true),
@@ -687,7 +681,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         'This will close the current emergency and mark you as safe.',
       ),
       confirmLabel: tr('أنا بخير', 'I am safe'),
-      confirmColor: green,
+      destructive: false,
     );
     if (!confirmed) return;
     await _runEmergencyAction(() async {
@@ -776,68 +770,97 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final user = widget.auth?.currentUser;
+    final canOpenAccount = user != null && widget.localData != null;
+
     return Directionality(
       textDirection: widget.isArabic ? TextDirection.rtl : TextDirection.ltr,
       child: Scaffold(
-        appBar: AppBar(
-          title: Row(
-            children: [
-              const Icon(
-                Icons.directions_car,
-                color: green,
-                size: 27,
-              ),
-              const SizedBox(width: 9),
-              Text(
-                'Risk Drive',
-                style: TextStyle(
-                  color: textColor,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 21,
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            if (widget.auth?.currentUser != null && widget.localData != null)
-              IconButton(
-                tooltip: tr('الحساب', 'Account'),
-                icon: const Icon(
-                  Icons.person_outline_rounded,
-                  color: green,
-                  size: 25,
-                ),
-                onPressed: () {
-                  final auth = widget.auth;
-                  final localData = widget.localData;
-                  final user = auth?.currentUser;
-                  if (auth == null || localData == null || user == null) {
-                    return;
-                  }
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => AccountScreen(
-                        auth: auth,
-                        localData: localData,
-                        user: user,
-                        sync: widget.sync,
-                        isDark: widget.isDark,
-                        isArabic: widget.isArabic,
+        // The accident alert is a full-screen takeover: no app bar, no nav.
+        appBar: showAlert
+            ? null
+            : AppBar(
+                toolbarHeight: 64,
+                titleSpacing: 20,
+                title: Row(
+                  children: [
+                    IconBadge(
+                      icon: Icons.directions_car_rounded,
+                      color: p.safe,
+                      size: 40,
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      'Risk Drive',
+                      style: TextStyle(
+                        color: p.text,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 19,
                       ),
                     ),
-                  );
-                },
+                  ],
+                ),
+                actions: [
+                  if (canOpenAccount)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 8),
+                      child: IconButton(
+                        tooltip: tr('الحساب', 'Account'),
+                        style: IconButton.styleFrom(
+                          backgroundColor: p.surface,
+                          side: BorderSide(color: p.border),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        icon: Icon(
+                          Icons.person_outline_rounded,
+                          color: p.text,
+                          size: 22,
+                        ),
+                        onPressed: () {
+                          final auth = widget.auth;
+                          final localData = widget.localData;
+                          final currentUser = auth?.currentUser;
+                          if (auth == null ||
+                              localData == null ||
+                              currentUser == null) {
+                            return;
+                          }
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => AccountScreen(
+                                auth: auth,
+                                localData: localData,
+                                user: currentUser,
+                                sync: widget.sync,
+                                isDark: widget.isDark,
+                                isArabic: widget.isArabic,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  // Live protection badge: mint shield while monitoring.
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 20),
+                    child: Tooltip(
+                      message: isMonitoring
+                          ? tr('الحماية نشطة', 'Protection active')
+                          : tr('الحماية متوقفة', 'Protection off'),
+                      child: IconBadge(
+                        icon: isMonitoring
+                            ? Icons.verified_user_rounded
+                            : Icons.shield_outlined,
+                        color: isMonitoring ? p.safe : p.textMuted,
+                        size: 44,
+                        radius: 14,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 14),
-              child: Icon(
-                Icons.shield_outlined,
-                color: green,
-                size: 25,
-              ),
-            ),
-          ],
-        ),
 
         // Main Body
         body: showAlert
@@ -855,25 +878,28 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         // Bottom Navigation
         bottomNavigationBar: showAlert
             ? null
-            : BottomNavigationBar(
+            : AppNavBar(
                 currentIndex: selectedIndex,
                 onTap: changeTab,
                 items: [
-                  BottomNavigationBarItem(
-                    icon: const Icon(Icons.home_outlined),
-                    activeIcon: const Icon(Icons.home),
+                  AppNavItem(
+                    icon: Icons.home_outlined,
+                    activeIcon: Icons.home_rounded,
                     label: tr('الرئيسية', 'Home'),
                   ),
-                  BottomNavigationBarItem(
-                    icon: const Icon(Icons.monitor_heart_outlined),
+                  AppNavItem(
+                    icon: Icons.monitor_heart_outlined,
+                    activeIcon: Icons.monitor_heart_rounded,
                     label: tr('المراقبة', 'Monitoring'),
                   ),
-                  BottomNavigationBarItem(
-                    icon: const Icon(Icons.settings_outlined),
+                  AppNavItem(
+                    icon: Icons.tune_rounded,
+                    activeIcon: Icons.tune_rounded,
                     label: tr('الإعدادات', 'Settings'),
                   ),
-                  BottomNavigationBarItem(
-                    icon: const Icon(Icons.emergency_outlined),
+                  AppNavItem(
+                    icon: Icons.emergency_outlined,
+                    activeIcon: Icons.emergency_rounded,
                     label: tr('الطوارئ', 'Emergency'),
                   ),
                 ],

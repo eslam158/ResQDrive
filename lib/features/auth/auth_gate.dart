@@ -163,14 +163,14 @@ class _SignInToSyncBanner extends StatelessWidget {
     return Directionality(
       textDirection: isArabic ? TextDirection.rtl : TextDirection.ltr,
       child: Material(
-        color: authGreen.withValues(alpha: isDark ? 0.18 : 0.12),
+        color: palette.safeSoft,
         child: SafeArea(
           bottom: false,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
             child: Row(
               children: [
-                const Icon(Icons.cloud_off_rounded, color: authGreen, size: 20),
+                Icon(Icons.cloud_off_rounded, color: palette.safe, size: 20),
                 const SizedBox(width: 9),
                 Expanded(
                   child: Text(
@@ -192,7 +192,7 @@ class _SignInToSyncBanner extends StatelessWidget {
                 TextButton(
                   onPressed: onSignIn,
                   style: TextButton.styleFrom(
-                    foregroundColor: authGreen,
+                    foregroundColor: palette.safe,
                     textStyle: const TextStyle(fontWeight: FontWeight.w800),
                   ),
                   child: Text(authTr(isArabic, 'دخول', 'Sign in')),
