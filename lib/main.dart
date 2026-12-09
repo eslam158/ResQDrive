@@ -19,6 +19,7 @@ import 'emergency/emergency_call_launcher.dart';
 import 'services/native_bridge.dart';
 import 'theme/app_theme.dart';
 import 'theme/app_widgets.dart';
+import 'widgets/splash_screen.dart';
 
 part 'screens/home_screen.dart';
 part 'screens/monitoring_screen.dart';
@@ -118,6 +119,7 @@ class RiskDriveApp extends StatefulWidget {
 class _RiskDriveAppState extends State<RiskDriveApp> {
   bool isDark = true;
   bool isArabic = true;
+  bool _showSplash = true;
 
   @override
   void initState() {
@@ -176,6 +178,32 @@ class _RiskDriveAppState extends State<RiskDriveApp> {
 
   @override
   Widget build(BuildContext context) {
+    Widget home;
+    if (widget.auth == null) {
+      home = MainScreen(
+        isDark: isDark,
+        isArabic: isArabic,
+        onThemeChanged: _changeTheme,
+        onLanguageChanged: _changeLanguage,
+      );
+    } else {
+      home = AuthGate(
+        auth: widget.auth!,
+        localData: widget.localData!,
+        isDark: isDark,
+        isArabic: isArabic,
+        authenticatedBuilder: (_, __) => MainScreen(
+          isDark: isDark,
+          isArabic: isArabic,
+          auth: widget.auth,
+          localData: widget.localData,
+          sync: widget.sync,
+          onThemeChanged: _changeTheme,
+          onLanguageChanged: _changeLanguage,
+        ),
+      );
+    }
+
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Risk Drive',
@@ -184,28 +212,24 @@ class _RiskDriveAppState extends State<RiskDriveApp> {
       themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
       themeAnimationDuration: const Duration(milliseconds: 300),
       themeAnimationCurve: Curves.easeOutCubic,
-      home: widget.auth == null
-          ? MainScreen(
-              isDark: isDark,
-              isArabic: isArabic,
-              onThemeChanged: _changeTheme,
-              onLanguageChanged: _changeLanguage,
-            )
-          : AuthGate(
-              auth: widget.auth!,
-              localData: widget.localData!,
-              isDark: isDark,
-              isArabic: isArabic,
-              authenticatedBuilder: (_, __) => MainScreen(
-                isDark: isDark,
+      home: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 420),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        child: _showSplash
+            ? SplashScreen(
+                key: const ValueKey('app-splash'),
                 isArabic: isArabic,
-                auth: widget.auth,
-                localData: widget.localData,
-                sync: widget.sync,
-                onThemeChanged: _changeTheme,
-                onLanguageChanged: _changeLanguage,
+                onFinished: () {
+                  if (!mounted) return;
+                  setState(() => _showSplash = false);
+                },
+              )
+            : KeyedSubtree(
+                key: const ValueKey('app-home'),
+                child: home,
               ),
-            ),
+      ),
     );
   }
 }
