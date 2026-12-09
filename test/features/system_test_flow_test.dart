@@ -120,13 +120,6 @@ void main() {
     final alerts = local.alerts.forAccident(accident.id);
     expect(alerts, hasLength(1));
     expect(alerts.single.status, AlertStatus.sentToCarrier);
-
-    // History shows both the trip and the simulated accident.
-    await tapNavIcon(tester, Icons.history);
-
-    expect(find.text('Alert triggered · Alerts sent'), findsOneWidget);
-    expect(find.text('Simulated test — no SMS sent'), findsOneWidget);
-    expect(find.text('Active'), findsWidgets);
   });
 
   testWidgets('cancelling System Test marks the accident cancelled',

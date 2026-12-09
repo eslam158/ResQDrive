@@ -20,7 +20,6 @@ part 'screens/home_screen.dart';
 part 'screens/monitoring_screen.dart';
 part 'screens/accident_alert_screen.dart';
 part 'screens/emergency_screen.dart';
-part 'screens/history_screen.dart';
 part 'screens/settings_screen.dart';
 part 'widgets/reusable_widgets.dart';
 
@@ -404,7 +403,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         case EmergencyPhase.awaitingConfirmation:
         case EmergencyPhase.helpConfirmed:
           showAlert = false;
-          selectedIndex = 4;
+          selectedIndex = 3;
           break;
         case EmergencyPhase.idle:
         case EmergencyPhase.cancelled:
@@ -567,7 +566,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         setState(() {
           alertSeconds = 0;
           showAlert = false;
-          selectedIndex = 4;
+          selectedIndex = 3;
         });
       }
     });
@@ -769,7 +768,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   // Navigation
   void changeTab(int index) {
     if (showAlert) return;
-    if (index == 4) _emergency?.refreshContacts();
+    if (index == 3) _emergency?.refreshContacts();
     setState(() {
       selectedIndex = index;
     });
@@ -848,7 +847,6 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
                 children: [
                   homeScreen(),
                   monitoringScreen(),
-                  historyScreen(),
                   settingsScreen(),
                   emergencyScreen(),
                 ],
@@ -869,10 +867,6 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
                   BottomNavigationBarItem(
                     icon: const Icon(Icons.monitor_heart_outlined),
                     label: tr('المراقبة', 'Monitoring'),
-                  ),
-                  BottomNavigationBarItem(
-                    icon: const Icon(Icons.history),
-                    label: tr('السجل', 'History'),
                   ),
                   BottomNavigationBarItem(
                     icon: const Icon(Icons.settings_outlined),

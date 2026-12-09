@@ -284,9 +284,9 @@ extension _MonitoringScreenExtension on _MainScreenState {
           Center(
             child: Text(
               tr(
-                'محاكاة: يسجل حادثًا تجريبيًا ويشغل العد التنازلي. '
+                'محاكاة: يشغل العد التنازلي لحادث تجريبي. '
                 'لا يتم إرسال رسائل SMS حقيقية.',
-                'Simulated: records a test accident and runs the countdown. '
+                'Simulated: runs the countdown for a test accident. '
                 'No real SMS is sent.',
               ),
               textAlign: TextAlign.center,

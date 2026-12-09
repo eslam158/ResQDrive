@@ -297,14 +297,6 @@ extension _HomeScreenExtension on _MainScreenState {
                   () => changeTab(1),
                 ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: quickButton(
-                  Icons.history_rounded,
-                  tr('السجل', 'History'),
-                  () => changeTab(2),
-                ),
-              ),
             ],
           ),
 

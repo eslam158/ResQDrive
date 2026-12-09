@@ -818,8 +818,8 @@ extension _EmergencyScreenExtension on _MainScreenState {
         );
       case EmergencyPhase.completed:
         return tr(
-          'تم وضع علامة أنك بخير. تم حفظ الحادث في السجل.',
-          'You were marked safe. The incident was saved to History.',
+          'تم وضع علامة أنك بخير.',
+          'You were marked safe.',
         );
       case EmergencyPhase.error:
         return tr(
