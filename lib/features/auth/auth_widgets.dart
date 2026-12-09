@@ -71,9 +71,10 @@ class AuthPage extends StatelessWidget {
             ),
           ),
           child: SafeArea(
-            child: Center(
+            child: Align(
+              alignment: Alignment.topCenter,
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 460),
                   child: Column(
@@ -96,7 +97,7 @@ class AuthPage extends StatelessWidget {
                           const AppLogo(size: 52),
                           const SizedBox(width: 12),
                           Text(
-                            'Risk Drive',
+                            'ResQDrive',
                             style: TextStyle(
                               color: palette.text,
                               fontSize: 21,
@@ -105,7 +106,7 @@ class AuthPage extends StatelessWidget {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 28),
+                      const SizedBox(height: 22),
                       Text(
                         title,
                         style: TextStyle(
@@ -123,7 +124,7 @@ class AuthPage extends StatelessWidget {
                           height: 1.55,
                         ),
                       ),
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 20),
                       AppCard(
                         padding: const EdgeInsets.all(20),
                         child: child,

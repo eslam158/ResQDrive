@@ -197,15 +197,10 @@ extension _SettingsScreenExtension on _MainScreenState {
             child: Column(
               children: [
                 const SizedBox(height: 4),
-                IconBadge(
-                  icon: Icons.directions_car_rounded,
-                  color: p.safe,
-                  size: 68,
-                  radius: 22,
-                ),
+                const AppLogo(size: 68),
                 const SizedBox(height: 14),
                 Text(
-                  'Risk Drive',
+                  'ResQDrive',
                   style: TextStyle(
                     color: p.text,
                     fontSize: 21,

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive_ce.dart';
 import 'package:risk_drive/data/data.dart';
 import 'package:risk_drive/main.dart';
+import 'package:risk_drive/theme/app_widgets.dart';
 
 import 'memory_local_data.dart';
 
@@ -17,7 +18,8 @@ void main() {
     tempDir = await Directory.systemTemp.createTemp('resqdrive_system_test_');
     local = await openMemoryLocalData(tempDir.path);
     // Keep the simulated countdown short.
-    await local.settings.update((settings) => settings.copyWith(countdownSec: 5));
+    await local.settings
+        .update((settings) => settings.copyWith(countdownSec: 5));
     final contact = await local.contacts.add('Mona', '01234567890');
     expect(contact.isSuccess, isTrue, reason: contact.error?.toString());
   });
@@ -66,7 +68,7 @@ void main() {
   Future<void> tapNavIcon(WidgetTester tester, IconData icon) async {
     await tester.tap(
       find.descendant(
-        of: find.byType(BottomNavigationBar),
+        of: find.byType(AppNavBar),
         matching: find.byIcon(icon),
       ),
     );
@@ -80,7 +82,7 @@ void main() {
   }
 
   Future<void> tapSystemTest(WidgetTester tester) async {
-    final finder = find.text('Test Accident Alert');
+    final finder = find.text('Test accident alert');
     await tester.ensureVisible(finder);
     await tester.pumpAndSettle();
     // Two sequential writes (recordDetected, markCountdownStarted).
@@ -93,8 +95,7 @@ void main() {
     await settleWrites(tester, rounds: 10);
   }
 
-  testWidgets(
-      'System Test records an accident and marks simulated alerts sent',
+  testWidgets('System Test records an accident and marks simulated alerts sent',
       (tester) async {
     await tester.runAsync(() async {
       await local.trips.start();
@@ -140,6 +141,6 @@ void main() {
     expect(local.alerts.forAccident(accidents.single.id), isEmpty);
 
     // Back on Monitoring, no alert screen.
-    expect(find.text('Test Accident Alert'), findsOneWidget);
+    expect(find.text('Test accident alert'), findsOneWidget);
   });
 }

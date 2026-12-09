@@ -9,7 +9,7 @@ class AppLogo extends StatelessWidget {
   Widget build(BuildContext context) {
     return Semantics(
       image: true,
-      label: 'Risk Drive',
+      label: 'ResQDrive',
       child: ClipRRect(
         borderRadius: BorderRadius.circular(size * 0.24),
         child: Image.asset(

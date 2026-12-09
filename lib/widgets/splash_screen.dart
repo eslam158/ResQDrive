@@ -65,7 +65,7 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   Widget build(BuildContext context) {
     final p = AppPalette.of(context);
-    const title = 'Risk Drive';
+    const title = 'ResQDrive';
     final subtitle = widget.isArabic
         ? 'حماية ذكية. استجابة أسرع.'
         : 'Smarter protection. Faster response.';

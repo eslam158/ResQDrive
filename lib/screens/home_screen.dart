@@ -44,7 +44,7 @@ extension _HomeScreenExtension on _MainScreenState {
 
           // Protection hero card
           AppCard(
-            padding: const EdgeInsets.fromLTRB(22, 22, 22, 22),
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
             gradient: LinearGradient(
               colors: [p.heroA, p.heroB],
               begin: Alignment.topLeft,
@@ -75,8 +75,8 @@ extension _HomeScreenExtension on _MainScreenState {
                   ),
                 ),
                 const SizedBox(height: 6),
-                ShieldPulse(active: isMonitoring, color: p.safe, size: 176),
-                const SizedBox(height: 10),
+                ShieldPulse(active: isMonitoring, color: p.safe, size: 136),
+                const SizedBox(height: 6),
                 AnimatedSwitcher(
                   duration: const Duration(milliseconds: 300),
                   transitionBuilder: (child, animation) {
@@ -99,7 +99,7 @@ extension _HomeScreenExtension on _MainScreenState {
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: p.text,
-                      fontSize: 22,
+                      fontSize: 20,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -122,10 +122,10 @@ extension _HomeScreenExtension on _MainScreenState {
                     height: 1.5,
                   ),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
-                  height: 54,
+                  height: 48,
                   child: isMonitoring
                       ? OutlinedButton.icon(
                           onPressed: toggleMonitoring,

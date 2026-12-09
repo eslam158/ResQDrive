@@ -64,8 +64,7 @@ extension _ReusableWidgetsExtension on _MainScreenState {
                   children: [
                     Text(
                       title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      maxLines: 2,
                       style: TextStyle(
                         color: p.textMuted,
                         fontSize: 12,
@@ -76,7 +75,7 @@ extension _ReusableWidgetsExtension on _MainScreenState {
                     Text(
                       value,
                       maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                      overflow: TextOverflow.clip,
                       style: TextStyle(
                         color: p.text,
                         fontWeight: FontWeight.w700,

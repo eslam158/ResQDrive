@@ -20,99 +20,41 @@ extension _MonitoringScreenExtension on _MainScreenState {
           ),
           const SizedBox(height: 22),
 
-          // Monitoring status
-          AppCard(
-            glow: isMonitoring ? p.safe : null,
-            borderColor:
-                isMonitoring ? p.safe.withValues(alpha: 0.35) : p.border,
-            child: Column(
-              children: [
-                ShieldPulse(active: isMonitoring, color: p.safe, size: 132),
-                const SizedBox(height: 14),
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 300),
-                  child: Text(
-                    isMonitoring
-                        ? tr('المراقبة نشطة', 'Monitoring active')
-                        : tr('المراقبة متوقفة', 'Monitoring stopped'),
-                    key: ValueKey(isMonitoring),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: isMonitoring ? p.safe : p.text,
-                      fontSize: 21,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  isMonitoring
-                      ? tr(
-                          'النظام يتابع مؤشرات القيادة',
-                          'The system is tracking driving indicators',
-                        )
-                      : tr(
-                          'شغّل المراقبة لبدء متابعة الرحلة',
-                          'Turn on monitoring to start tracking your trip',
-                        ),
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: p.textMuted,
-                    fontSize: 13,
-                    height: 1.5,
-                  ),
-                ),
-                const SizedBox(height: 20),
-                SizedBox(
-                  width: double.infinity,
-                  height: 54,
-                  child: isMonitoring
-                      ? OutlinedButton.icon(
-                          onPressed: toggleMonitoring,
-                          icon: const Icon(Icons.pause_rounded),
-                          label: Text(tr('إيقاف المراقبة', 'Stop monitoring')),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: p.text,
-                            side: BorderSide(
-                              color: p.safe.withValues(alpha: 0.55),
-                              width: 1.4,
-                            ),
-                          ),
-                        )
-                      : ElevatedButton.icon(
-                          onPressed: toggleMonitoring,
-                          icon: const Icon(Icons.play_arrow_rounded),
-                          label: Text(tr('بدء المراقبة', 'Start monitoring')),
-                        ),
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 26),
-
           // Sensors
           SectionHeader(tr('حالة المستشعرات', 'Sensor status')),
-          Row(
-            children: [
-              Expanded(
-                child: infoCard(
-                  Icons.vibration_rounded,
-                  tr('مقياس التسارع', 'Accelerometer'),
-                  accelOk ? tr('جاهز', 'Ready') : tr('غير متاح', 'Unavailable'),
-                  accelOk ? p.safe : p.warn,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: infoCard(
-                  Icons.rotate_90_degrees_ccw_rounded,
-                  tr('الجيروسكوب', 'Gyroscope'),
-                  gyroOk ? tr('جاهز', 'Ready') : tr('غير متاح', 'Unavailable'),
-                  gyroOk ? p.safe : p.warn,
-                ),
-              ),
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final accelerometer = infoCard(
+                Icons.vibration_rounded,
+                tr('مقياس التسارع', 'Accelerometer'),
+                accelOk ? tr('جاهز', 'Ready') : tr('غير متاح', 'Unavailable'),
+                accelOk ? p.safe : p.warn,
+              );
+              final gyroscope = infoCard(
+                Icons.rotate_90_degrees_ccw_rounded,
+                tr('الجيروسكوب', 'Gyroscope'),
+                gyroOk ? tr('جاهز', 'Ready') : tr('غير متاح', 'Unavailable'),
+                gyroOk ? p.safe : p.warn,
+              );
+
+              if (constraints.maxWidth < 480) {
+                return Column(
+                  children: [
+                    accelerometer,
+                    const SizedBox(height: 12),
+                    gyroscope,
+                  ],
+                );
+              }
+
+              return Row(
+                children: [
+                  Expanded(child: accelerometer),
+                  const SizedBox(width: 12),
+                  Expanded(child: gyroscope),
+                ],
+              );
+            },
           ),
           const SizedBox(height: 12),
           infoCard(

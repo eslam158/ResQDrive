@@ -207,7 +207,7 @@ class _RiskDriveAppState extends State<RiskDriveApp> {
 
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'Risk Drive',
+      title: 'ResQDrive',
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
@@ -812,7 +812,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
                     const AppLogo(size: 40),
                     const SizedBox(width: 10),
                     Text(
-                      'Risk Drive',
+                      'ResQDrive',
                       style: TextStyle(
                         color: p.text,
                         fontWeight: FontWeight.w700,
