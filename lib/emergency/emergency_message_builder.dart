@@ -64,6 +64,7 @@ class EmergencyMessageBuilder {
     required bool compact,
   }) {
     final when = _formatDateTime(accident.detectedAt);
+    final coords = _coordinates(accident);
     final mapsUrl = includeLocationLink ? _mapsUrl(accident) : null;
     final safeNote = _sanitizeInline(note, maxLength: 120);
     final safeName = _sanitizeInline(userName, maxLength: 40);
@@ -84,8 +85,13 @@ class EmergencyMessageBuilder {
             '\u0627\u0644\u0645\u0631\u062C\u0639: ${accident.referenceCode}');
       }
       ar.writeln('\u0627\u0644\u0648\u0642\u062A: $when');
-      if (mapsUrl != null) {
-        ar.writeln('\u0627\u0644\u0645\u0648\u0642\u0639: $mapsUrl');
+      if (coords != null) {
+        // Coordinates are written out so the message still locates the car
+        // when the recipient has no data to open the map link.
+        ar.writeln('\u0627\u0644\u0645\u0648\u0642\u0639: $coords');
+        if (mapsUrl != null) {
+          ar.writeln('\u0627\u0644\u062E\u0631\u064A\u0637\u0629: $mapsUrl');
+        }
       } else {
         ar.writeln(
             '\u0627\u0644\u0645\u0648\u0642\u0639: \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u062D\u0627\u0644\u064A\u0627\u064B.');
@@ -114,8 +120,11 @@ class EmergencyMessageBuilder {
       b.writeln('Ref: ${accident.referenceCode}');
     }
     b.writeln('Time: $when');
-    if (mapsUrl != null) {
-      b.writeln('Location: $mapsUrl');
+    if (coords != null) {
+      // Coordinates first: the recipient can read them out to emergency
+      // services even with no data, and the link is there when they can open it.
+      b.writeln('Location: $coords');
+      if (mapsUrl != null) b.writeln('Map: $mapsUrl');
     } else {
       b.writeln('Location: unavailable.');
     }
@@ -182,16 +191,21 @@ class EmergencyMessageBuilder {
         '${two(date.hour)}:${two(date.minute)}';
   }
 
-  static String? _mapsUrl(Accident accident) {
+  static String? _coordinates(Accident accident) {
     final lat = accident.lat;
     final lng = accident.lng;
     if (lat == null || lng == null) return null;
     if (!lat.isFinite || !lng.isFinite) return null;
     if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
     if (lat == 0 && lng == 0) return null;
-    final latS = lat.toStringAsFixed(6);
-    final lngS = lng.toStringAsFixed(6);
-    return 'https://maps.google.com/?q=$latS,$lngS';
+    return '${lat.toStringAsFixed(6)}, ${lng.toStringAsFixed(6)}';
+  }
+
+  static String? _mapsUrl(Accident accident) {
+    final coords = _coordinates(accident);
+    if (coords == null) return null;
+    final parts = coords.split(', ');
+    return 'https://maps.google.com/?q=${parts[0]},${parts[1]}';
   }
 
   static String? _sanitizeInline(String? value, {required int maxLength}) {

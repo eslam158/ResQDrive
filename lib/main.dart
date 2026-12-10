@@ -726,6 +726,34 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     });
   }
 
+  /// Sends one real SMS to the first contact so the owner can prove on this
+  /// phone, with mobile data and Wi-Fi off, that automatic sending works.
+  Future<void> sendTestSms() async {
+    await _runEmergencyAction(() async {
+      final controller = _emergency;
+      if (controller == null) {
+        _showTestError(
+          tr(
+            'طبقة الطوارئ غير مهيأة.',
+            'The emergency layer is not ready.',
+          ),
+        );
+        return;
+      }
+      final result = await controller.sendTestSms();
+      if (!mounted) return;
+      final message = result.message;
+      if (result.isCompleted) {
+        if (message != null) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(message)));
+        }
+        return;
+      }
+      if (message != null) _showTestError(message);
+    });
+  }
+
   Future<void> sendAlertViaSms(EmergencyAlert alert) async {
     await _runEmergencyAction(() async {
       final controller = _emergency;

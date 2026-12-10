@@ -21,21 +21,37 @@ import java.util.concurrent.atomic.AtomicInteger
  * Sends one SMS without opening the composer. Reports success only when the
  * phone's radio/carrier accepted every part (RESULT_OK on the "sent" callback).
  * "Sent" is NOT "delivered".
+ *
+ * Needs no internet: the SMS stack only uses the cellular radio.
+ *
+ * Every attempt is logged with the tag "RESQ" so a real-device test can be read
+ * back with:  adb logcat -s RESQ
  */
 object SmsSender {
     private const val TAG = "RESQ"
-    private const val TIMEOUT_MS = 30_000L
+    private const val TIMEOUT_MS = 20_000L
     private val requestCodes = AtomicInteger(0)
 
     fun hasPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) ==
             PackageManager.PERMISSION_GRANTED
 
+    private fun mask(phone: String): String =
+        if (phone.length <= 4) phone else "***" + phone.takeLast(4)
+
     /** onResult(true, null) on success, onResult(false, code) otherwise. Called once, on the main thread. */
     fun send(context: Context, phone: String, body: String, onResult: (Boolean, String?) -> Unit) {
         val app = context.applicationContext
-        if (!hasPermission(app)) { onResult(false, "NO_PERMISSION"); return }
-        if (phone.isBlank() || body.isBlank()) { onResult(false, "EMPTY"); return }
+        if (!hasPermission(app)) {
+            Log.w(TAG, "[SMS] refused: SEND_SMS not granted")
+            onResult(false, "NO_PERMISSION")
+            return
+        }
+        if (phone.isBlank() || body.isBlank()) {
+            Log.w(TAG, "[SMS] refused: empty phone or body")
+            onResult(false, "EMPTY")
+            return
+        }
 
         val main = Handler(Looper.getMainLooper())
         try {
@@ -45,6 +61,8 @@ object SmsSender {
                 else
                     @Suppress("DEPRECATION") SmsManager.getDefault()
             val parts = manager.divideMessage(body)
+            Log.i(TAG, "[SMS] sending ${parts.size} part(s) (${body.length} chars) to ${mask(phone)}")
+
             val action = "com.example.risk_drive.SMS_SENT_" + UUID.randomUUID()
             val remaining = AtomicInteger(parts.size)
             var finished = false
@@ -54,6 +72,8 @@ object SmsSender {
                 if (finished) return
                 finished = true
                 try { app.unregisterReceiver(receiver) } catch (_: Exception) {}
+                if (ok) Log.i(TAG, "[SMS] handed to carrier: ${mask(phone)}")
+                else Log.w(TAG, "[SMS] failed: ${mask(phone)} code=$code")
                 onResult(ok, code)
             }
 
@@ -67,8 +87,14 @@ object SmsSender {
                 }
             }
             val filter = IntentFilter(action)
+            // RECEIVER_EXPORTED is required for the SMS_SENT broadcast that the
+            // telephony process delivers through our PendingIntent. The action
+            // carries a random UUID and the intent is pinned to this package, so
+            // nothing else can aim a result at this receiver.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                ContextCompat.registerReceiver(
+                    app, receiver, filter, ContextCompat.RECEIVER_EXPORTED
+                )
             } else {
                 @Suppress("UnspecifiedRegisterReceiverFlag")
                 app.registerReceiver(receiver, filter)
@@ -87,7 +113,7 @@ object SmsSender {
             }
             manager.sendMultipartTextMessage(phone, null, parts, sentIntents, null)
         } catch (e: Exception) {
-            Log.e(TAG, "[SMS] send failed: ${e.message}")
+            Log.e(TAG, "[SMS] send threw: ${e.javaClass.simpleName}: ${e.message}")
             main.post { onResult(false, "EXCEPTION") }
         }
     }

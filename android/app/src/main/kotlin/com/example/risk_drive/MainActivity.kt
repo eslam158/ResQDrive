@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import com.example.risk_drive.call.PhoneCaller
 import com.example.risk_drive.bridge.EventBus
 import com.example.risk_drive.service.MonitoringHost
 import com.example.risk_drive.service.MonitoringService
@@ -81,15 +82,29 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        // ---- Emergency call: Flutter -> Kotlin ----
+        MethodChannel(messenger, CALL_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "hasPermission" -> result.success(PhoneCaller.hasPermission(this))
+                "call" -> {
+                    val number = call.argument<String>("number") ?: ""
+                    PhoneCaller.call(this, number) { ok, code ->
+                        result.success(mapOf("ok" to ok, "code" to code))
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+
         // ---- events: Kotlin -> Flutter ----
         EventChannel(messenger, EVENT_CHANNEL).setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
-                EventBus.sink = events
+                EventBus.attach(events)          // replays a crash that arrived with no UI attached
                 controller().emitStatus()
             }
 
             override fun onCancel(arguments: Any?) {
-                EventBus.sink = null
+                EventBus.detach()
             }
         })
     }
@@ -101,6 +116,7 @@ class MainActivity : FlutterActivity() {
             Manifest.permission.ACCESS_COARSE_LOCATION
         )
         list += Manifest.permission.SEND_SMS   // optional: without it alerts fall back to the SMS composer
+        list += Manifest.permission.CALL_PHONE // optional: without it a crash sends SMS only
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             list += Manifest.permission.ACTIVITY_RECOGNITION   // lets Google tell us "IN_VEHICLE"
         }
@@ -125,7 +141,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         // Do NOT release the controller here: the foreground service owns it now.
-        EventBus.sink = null
+        EventBus.detach()
         super.onDestroy()
     }
 
@@ -133,6 +149,7 @@ class MainActivity : FlutterActivity() {
         const val CONTROL_CHANNEL = "resqdrive/control"
         const val EVENT_CHANNEL = "resqdrive/events"
         const val SMS_CHANNEL = "resqdrive/sms"
+        const val CALL_CHANNEL = "resqdrive/call"
         private const val PERMISSION_REQUEST = 1001
     }
 }

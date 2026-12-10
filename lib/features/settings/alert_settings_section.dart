@@ -112,6 +112,14 @@ class _AlertSettingsSectionState extends State<AlertSettingsSection> {
     );
   }
 
+  void _setAutoCallEmergency(bool value) {
+    unawaited(
+      widget.settings.update(
+        (settings) => settings.copyWith(autoCallEmergency: value),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return AppCard(
@@ -187,6 +195,16 @@ class _AlertSettingsSectionState extends State<AlertSettingsSection> {
             title: _tr('الاهتزاز', 'Vibration'),
             value: _settings.vibrationEnabled,
             onChanged: _setVibration,
+          ),
+          const SizedBox(height: 4),
+          _switchRow(
+            icon: Icons.phone_in_talk_outlined,
+            title: _tr(
+              'اتصال تلقائي بالطوارئ (123)',
+              'Call 123 automatically after a crash',
+            ),
+            value: _settings.autoCallEmergency,
+            onChanged: _setAutoCallEmergency,
           ),
           const SizedBox(height: 14),
           Text(

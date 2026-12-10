@@ -411,11 +411,18 @@ extension _EmergencyScreenExtension on _MainScreenState {
             ),
             child: Text(
               tr(
-                'لا توجد حالة طوارئ نشطة. لاختبار التدفق افتح شاشة المراقبة واضغط "اختبار تنبيه الحادث". لا يتم إرسال SMS تلقائياً.',
-                'No active emergency. To test the flow, open Monitoring and tap "Test Accident Alert". SMS is never sent automatically.',
+                'لا توجد حالة طوارئ نشطة. جرّب التدفق من شاشة المراقبة بزر "اختبار تنبيه الحادث"، أو أرسل رسالة SMS تجريبية حقيقية إلى أول جهة اتصال للتأكد أن الإرسال التلقائي يعمل على هذا الهاتف.',
+                'No active emergency. Test the flow from Monitoring with "Test Accident Alert", or send a real test SMS to your first contact to confirm automatic sending works on this phone.',
               ),
               style: TextStyle(color: mutedColor, fontSize: 12.5, height: 1.5),
             ),
+          ),
+          const SizedBox(height: 12),
+          _emergencySecondaryAction(
+            tr('إرسال رسالة SMS تجريبية', 'Send a test SMS'),
+            Icons.sms_outlined,
+            busy ? null : () => unawaited(sendTestSms()),
+            busy: busy,
           ),
         ];
     }
@@ -790,8 +797,8 @@ extension _EmergencyScreenExtension on _MainScreenState {
     switch (phase) {
       case EmergencyPhase.idle:
         return tr(
-          'التطبيق جاهز. عند اكتشاف حادث سيتم تجهيز التنبيهات. لن يتم إرسال SMS تلقائياً.',
-          'The app is ready. If a crash is detected, alerts are prepared. SMS is never sent automatically.',
+          'التطبيق جاهز. عند اكتشاف حادث تُرسل رسالة SMS تلقائياً إلى جهات اتصالك، وتعطي الإحداثيات والخريطة، ولا تحتاج إنترنت.',
+          'The app is ready. If a crash is detected, an SMS goes out to your contacts automatically with the coordinates and a map link, and it needs no internet.',
         );
       case EmergencyPhase.preparing:
         return tr(
@@ -805,8 +812,8 @@ extension _EmergencyScreenExtension on _MainScreenState {
         );
       case EmergencyPhase.awaitingConfirmation:
         return tr(
-          'تم تجهيز التنبيهات. فتح تطبيق الرسائل ليس إرسالاً؛ يجب التأكيد من تطبيق SMS ثم وضع علامة أنك بخير عند الأمان.',
-          'Alerts are prepared. Opening the SMS composer is not sending; confirm in your SMS app, then mark yourself safe when appropriate.',
+          'تم إرسال التنبيهات تلقائياً. لو ظهر زر تطبيق الرسائل فالرسالة لم تُرسل تلقائياً؛ أكملها من تطبيق SMS ثم ضع علامة أنك بخير عند الأمان.',
+          'Alerts were sent automatically. If an SMS app button is showing, that message was not sent automatically; finish it in your SMS app, then mark yourself safe when appropriate.',
         );
       case EmergencyPhase.helpConfirmed:
         return tr(

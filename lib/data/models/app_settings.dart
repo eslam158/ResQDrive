@@ -35,6 +35,7 @@ class AppSettings {
     this.emergencyConsentVersion,
     this.locationSharingConsentAccepted = false,
     this.locationSharingConsentAcceptedAtMs,
+    this.autoCallEmergency = false,
   }) : updatedAt = updatedAt ?? nowMs();
 
   @HiveField(0)
@@ -103,6 +104,12 @@ class AppSettings {
   @HiveField(20)
   final int? locationSharingConsentAcceptedAtMs;
 
+  /// Dial the emergency number (123) automatically when the countdown expires
+  /// on a real detected crash. Off by default: an automatic call to emergency
+  /// services is a real-world action and a false detection would dispatch one.
+  @HiveField(21)
+  final bool autoCallEmergency;
+
   /// Countdown is clamped to the product range 5�?"30 seconds.
   int get safeCountdownSec => countdownSec.clamp(5, 30);
 
@@ -128,6 +135,7 @@ class AppSettings {
     Object? emergencyConsentVersion = _unset,
     bool? locationSharingConsentAccepted,
     Object? locationSharingConsentAcceptedAtMs = _unset,
+    bool? autoCallEmergency,
   }) =>
       AppSettings(
         countdownSec: countdownSec ?? this.countdownSec,
@@ -166,5 +174,6 @@ class AppSettings {
             identical(locationSharingConsentAcceptedAtMs, _unset)
                 ? this.locationSharingConsentAcceptedAtMs
                 : locationSharingConsentAcceptedAtMs as int?,
+        autoCallEmergency: autoCallEmergency ?? this.autoCallEmergency,
       );
 }

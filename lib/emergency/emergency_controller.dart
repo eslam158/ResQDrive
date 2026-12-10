@@ -9,6 +9,7 @@ import '../services/native_bridge.dart';
 import 'emergency_message_builder.dart';
 import 'location_model.dart';
 import 'location_service.dart';
+import 'phone_caller.dart';
 import 'sms_launcher.dart';
 import 'sms_sender.dart';
 
@@ -173,12 +174,14 @@ class EmergencyController {
     LocationService? locationService,
     SmsLauncher? smsLauncher,
     SmsSender? smsSender,
+    PhoneCaller? phoneCaller,
     NativeBridge? nativeBridge,
     EmergencyMessageBuilder? messageBuilder,
     this.onStateChanged,
   })  : locationService = locationService ?? LocationService(),
         smsLauncher = smsLauncher ?? const UrlLauncherSmsLauncher(),
         smsSender = smsSender ?? const NativeSmsSender(),
+        phoneCaller = phoneCaller ?? const NativePhoneCaller(),
         nativeBridge = nativeBridge ?? NativeBridge.instance,
         _messageBuilder = messageBuilder {
     final active = localData.contacts.activeOrdered();
@@ -193,6 +196,7 @@ class EmergencyController {
   final LocationService locationService;
   final SmsLauncher smsLauncher;
   final SmsSender smsSender;
+  final PhoneCaller phoneCaller;
   final NativeBridge nativeBridge;
   final EmergencyMessageBuilder? _messageBuilder;
   final void Function(EmergencyUiState state)? onStateChanged;
@@ -210,6 +214,13 @@ class EmergencyController {
   List<_FrozenRecipient> _frozenRecipients = const <_FrozenRecipient>[];
   int _incidentGeneration = 0;
   DateTime? _countdownDeadline;
+
+  /// The GPS capture started when the incident began. Kept so the send can give
+  /// it a short window instead of racing it.
+  Future<void>? _locationCapture;
+
+  /// One automatic emergency call per incident, never more.
+  bool _calledForIncident = false;
 
   EmergencyUiState get state => _state;
 
@@ -355,6 +366,7 @@ class EmergencyController {
       );
       if (generation != _incidentGeneration) return false;
       _accidentId = recorded.id;
+      _calledForIncident = false;
       _simulated =
           simulated || result.detectionSource == DetectionSource.testButton;
 
@@ -372,6 +384,9 @@ class EmergencyController {
           TriggerReason.immediatePolicy,
         );
         if (triggered) {
+          // Start the fix before the alerts are built so the text that leaves
+          // the phone can carry the location.
+          if (captureLocation) _startLocationCapture(recorded.id);
           await _createAndSendAlerts();
           final latest = localData.accidents.byId(recorded.id) ?? recorded;
           _setState(
@@ -382,7 +397,6 @@ class EmergencyController {
               message: message,
             ),
           );
-          if (captureLocation) unawaited(_captureLocation(recorded.id));
           return true;
         }
       }
@@ -425,7 +439,7 @@ class EmergencyController {
               remainingSeconds: remaining,
             ),
           );
-          if (captureLocation) unawaited(_captureLocation(current.id));
+          if (captureLocation) _startLocationCapture(current.id);
           return true;
         }
         _fail(StateError('Could not start the countdown.'));
@@ -442,7 +456,7 @@ class EmergencyController {
           remainingSeconds: countdown,
         ),
       );
-      if (captureLocation) unawaited(_captureLocation(recorded.id));
+      if (captureLocation) _startLocationCapture(recorded.id);
       return true;
     } catch (error) {
       _fail(error);
@@ -743,6 +757,7 @@ class EmergencyController {
     _countdownDeadline = null;
     _accidentId = null;
     _simulated = false;
+    _calledForIncident = false;
     _note = null;
     _frozenRecipients = const <_FrozenRecipient>[];
     _busy = false;
@@ -1125,6 +1140,7 @@ class EmergencyController {
       );
       if (triggered) {
         await _createAndSendAlerts();
+        await _autoCallEmergency(id);
       }
 
       final latest = localData.accidents.byId(id);
@@ -1171,10 +1187,11 @@ class EmergencyController {
       contacts,
       message,
     );
+    String? sendNote;
     if (_simulated) {
       await SimulatedAlertSender(localData.alerts).send(created);
     } else {
-      await _autoSendViaSms(created);
+      sendNote = await _autoSendViaSms(created);
     }
     await localData.alerts.refreshAlertSummary(id);
 
@@ -1183,6 +1200,7 @@ class EmergencyController {
         accident: localData.accidents.byId(id) ?? accident,
         message: message,
         alerts: localData.alerts.forAccident(id),
+        note: sendNote ?? _state.note,
       ),
     );
   }
@@ -1196,7 +1214,7 @@ class EmergencyController {
       accident: accident,
       contacts: _frozenAsContacts(),
       note: kind == AlertKind.cancellation
-          ? 'ØªÙ… Ø¥Ù„ØºØ§Ø¡ Ø§Ù„Ø¥Ù†Ø°Ø§Ø± â€” Ø§Ù„Ø´Ø®Øµ Ø¨Ø®ÙŠØ± / False alarm â€” the person is safe.'
+          ? '\u062a\u0645 \u0625\u0644\u063a\u0627\u0621 \u0627\u0644\u0625\u0646\u0630\u0627\u0631 - \u0627\u0644\u0634\u062e\u0635 \u0628\u062e\u064a\u0631 / False alarm - the person is safe.'
           : _note,
     );
     final created = await localData.alerts.createFollowUp(
@@ -1204,45 +1222,102 @@ class EmergencyController {
       kind: kind,
       message: message,
     );
+    String? sendNote;
     if (_simulated) {
       await SimulatedAlertSender(localData.alerts).send(created);
     } else {
-      await _autoSendViaSms(created);
+      sendNote = await _autoSendViaSms(created);
     }
     await localData.alerts.refreshAlertSummary(accident.id);
+    if (sendNote != null) {
+      _setState(_state.copyWith(note: sendNote));
+    }
   }
 
-  /// Sends queued alerts in the background when SEND_SMS is granted.
-  /// Without the permission nothing changes: alerts stay queued and the user
-  /// uses the SMS composer buttons as before. A failed send is marked failed
-  /// (so the composer buttons still work). Success is recorded as
-  /// sentToCarrier, never as delivered.
-  Future<void> _autoSendViaSms(List<EmergencyAlert> alerts) async {
-    if (alerts.isEmpty) return;
+  /// Sends queued alerts in the background with SEND_SMS (no composer).
+  ///
+  /// This path needs no internet: the platform SMS stack only needs the
+  /// cellular radio, and the body carries the coordinates themselves so the
+  /// recipient can still find the place when they cannot open the map link.
+  ///
+  /// Returns a short note for the UI (null when there is nothing to say).
+  /// Without the permission nothing is sent and nothing is written: the alerts
+  /// stay queued so the SMS buttons on the emergency screen still work.
+  Future<String?> _autoSendViaSms(List<EmergencyAlert> alerts) async {
+    if (alerts.isEmpty) return null;
+
+    // Give the fix started with the incident a short window first, so the text
+    // carries the location and the note set below is the last word the UI sees.
+    await _awaitLocationBriefly();
+
+    var permitted = false;
     try {
-      if (!await smsSender.hasPermission()) return;
-    } catch (_) {
-      return;
+      permitted = await smsSender.hasPermission();
+    } catch (e) {
+      debugPrint('[SMS] auto-send: permission check failed: $e');
     }
+    if (!permitted) {
+      debugPrint(
+        '[SMS] auto-send skipped: SEND_SMS not granted, '
+        '${alerts.length} alert(s) left queued',
+      );
+      return 'Automatic SMS is off: allow "Send SMS" for ResQDrive in the '
+          'phone settings, then send again. Contacts have not been messaged.';
+    }
+
+    final accidentId = alerts.first.accidentId;
+    final accident = localData.accidents.byId(accidentId);
+    var sent = 0;
+    var failed = 0;
+    var unknown = 0;
+    String? firstCode;
+    EmergencyAlert? firstRejected;
+
     for (final alert in alerts) {
       if (alert.channel != AlertChannel.sms) continue;
+      final body = _bodyFor(alert, accident);
       try {
         final claimed = await localData.alerts.claimForSending(alert.id);
         if (!claimed) continue;
         final result = await smsSender.send(
           phone: alert.phoneSnapshot,
-          body: alert.message,
+          body: body,
+        );
+        debugPrint(
+          '[SMS] auto-send to ${_maskPhone(alert.phoneSnapshot)}: '
+          '${result.status.name}${result.code == null ? '' : ' (${result.code})'}',
         );
         if (result.status == SmsSendStatus.sent) {
           await localData.alerts.markSent(alert.id);
+          sent++;
+        } else if (result.status == SmsSendStatus.noPermission) {
+          await localData.alerts.markFailed(
+            alert.id,
+            code: 'SMS_NO_PERMISSION',
+            message: 'SMS permission was revoked. Use the SMS app button.',
+          );
+          firstCode ??= 'NO_PERMISSION';
+          failed++;
         } else {
           await localData.alerts.markFailed(
             alert.id,
             code: 'SMS_AUTO_SEND_${result.code ?? 'FAILED'}',
             message: 'Automatic SMS failed. Use the SMS app button.',
           );
+          firstCode ??= result.code ?? 'FAILED';
+          if (result.code == 'TIMEOUT') {
+            // No answer from the radio is not a rejection: the message may
+            // still be on its way, so no composer is forced on the user.
+            unknown++;
+          } else {
+            firstRejected ??= alert;
+            failed++;
+          }
         }
       } catch (e) {
+        debugPrint(
+          '[SMS] auto-send exception for ${_maskPhone(alert.phoneSnapshot)}: $e',
+        );
         try {
           await localData.alerts.markFailed(
             alert.id,
@@ -1250,8 +1325,197 @@ class EmergencyController {
             message: e.toString(),
           );
         } catch (_) {}
+        firstCode ??= 'EXCEPTION';
+        failed++;
       }
     }
+
+    // Only a rejected hand-over falls back to the SMS app, and only once, for
+    // the first recipient: an emergency is no time to open three composers.
+    if (sent == 0 && firstRejected != null) {
+      final opened = await smsLauncher.openComposer(
+        phone: firstRejected.phoneSnapshot,
+        body: _bodyFor(firstRejected, accident),
+      );
+      debugPrint('[SMS] composer fallback: ${opened ? 'opened' : 'failed'}');
+      if (opened) {
+        await localData.alerts.markComposerOpened(firstRejected.id);
+      }
+    }
+
+    if (sent > 0 && failed + unknown == 0) {
+      return 'Automatic SMS handed to the carrier for $sent contact(s).';
+    }
+    if (sent > 0) {
+      return 'Automatic SMS went out to $sent contact(s); '
+          '${failed + unknown} failed (${firstCode ?? 'error'}). '
+          'Use the SMS buttons for the rest.';
+    }
+    return 'Automatic SMS failed (${firstCode ?? 'unknown error'}). '
+        'Use the SMS buttons on this screen to send it by hand.';
+  }
+
+  /// The text that should leave the phone right now. The first alert of an
+  /// incident is rebuilt from the accident record so it carries the freshest
+  /// location; follow-ups keep the text frozen when they were created.
+  String _bodyFor(EmergencyAlert alert, Accident? accident) {
+    if (alert.kind != AlertKind.initial || accident == null) {
+      return alert.message;
+    }
+    return _buildMessage(accident);
+  }
+
+  static String _maskPhone(String phone) =>
+      phone.length <= 4 ? phone : '***${phone.substring(phone.length - 4)}';
+
+  void _startLocationCapture(String accidentId) {
+    final future = _captureLocation(accidentId);
+    _locationCapture = future;
+    unawaited(future);
+  }
+
+  /// Waits a few seconds at most for the capture started with the incident.
+  /// A missing fix never blocks the alert.
+  Future<void> _awaitLocationBriefly([
+    Duration limit = const Duration(seconds: 3),
+  ]) async {
+    final pending = _locationCapture;
+    if (pending == null) return;
+    try {
+      await pending.timeout(limit);
+    } on TimeoutException {
+      debugPrint('[SMS] no location yet after ${limit.inSeconds}s; sending now');
+    } catch (e) {
+      debugPrint('[SMS] location capture failed: $e');
+    }
+  }
+
+  /// Sends one real SMS to the first selected contact.
+  ///
+  /// This is how the owner proves on a real phone, with mobile data and Wi-Fi
+  /// off, that the automatic path works, without having to crash a car.
+  Future<EmergencyActionResult> sendTestSms() {
+    return _enqueue(() async {
+      final contacts = _selectedContacts();
+      if (contacts.isEmpty) {
+        return const EmergencyActionResult.unavailable(
+          message: 'Add at least one emergency contact first.',
+        );
+      }
+      final contact = contacts.first;
+      final phone = PhoneNormalizer.normalize(contact.phoneE164) ??
+          PhoneNormalizer.normalize(contact.phoneDisplay);
+      if (phone == null) {
+        return EmergencyActionResult.failed(
+          message: '${contact.name} has no usable phone number.',
+        );
+      }
+      var permitted = false;
+      try {
+        permitted = await smsSender.hasPermission();
+      } catch (e) {
+        debugPrint('[SMS] test send: permission check failed: $e');
+      }
+      if (!permitted) {
+        debugPrint('[SMS] test send blocked: SEND_SMS not granted');
+        return const EmergencyActionResult.failed(
+          message: 'SMS permission is not granted. Allow "Send SMS" for '
+              'ResQDrive in the phone settings, then try again.',
+        );
+      }
+
+      String locationLine = 'Location: unavailable.';
+      try {
+        final fix = await locationService.getCurrentLocation(
+          timeout: const Duration(seconds: 6),
+          allowLastKnownFallback: true,
+        );
+        final loc = fix.location;
+        if (loc != null) {
+          final coords =
+              '${loc.latitude.toStringAsFixed(6)}, ${loc.longitude.toStringAsFixed(6)}';
+          locationLine = 'Location: $coords';
+        }
+      } catch (e) {
+        debugPrint('[SMS] test send: location failed: $e');
+      }
+
+      final body = 'ResQDrive test SMS from this phone. '
+          'Automatic emergency SMS works with no internet. $locationLine';
+      final result = await smsSender.send(phone: phone, body: body);
+      debugPrint(
+        '[SMS] test send to ${_maskPhone(phone)}: '
+        '${result.status.name}${result.code == null ? '' : ' (${result.code})'}',
+      );
+      if (result.status == SmsSendStatus.sent) {
+        return EmergencyActionResult.completed(
+          message: 'Test SMS handed to the carrier for ${contact.name}. '
+              'Check that phone now; mobile data can stay off.',
+        );
+      }
+      return EmergencyActionResult.failed(
+        message: 'Test SMS failed (${result.code ?? result.status.name}). '
+            'Check that SEND_SMS is allowed for ResQDrive and that the SIM '
+            'can send SMS.',
+      );
+    });
+  }
+
+  /// Emergency number dialed when the countdown expires (Egypt ambulance).
+  static const String emergencyNumber = '123';
+
+  /// Places the emergency call once per incident, after the countdown expired.
+  ///
+  /// It runs after the SMS on purpose: a missing CALL_PHONE permission, a
+  /// disabled switch or a failed dial never stops the alerts from going out.
+  Future<void> _autoCallEmergency(String accidentId) async {
+    if (_simulated) {
+      debugPrint('[CALL] skipped: simulated incident');
+      return;
+    }
+    if (_calledForIncident) {
+      debugPrint('[CALL] skipped: already dialed for this incident');
+      return;
+    }
+    if (!localData.settings.current.autoCallEmergency) {
+      debugPrint('[CALL] skipped: automatic emergency call is off in settings');
+      return;
+    }
+
+    var permitted = false;
+    try {
+      permitted = await phoneCaller.hasPermission();
+    } catch (e) {
+      debugPrint('[CALL] permission check failed: $e');
+    }
+    if (!permitted) {
+      debugPrint('[CALL] skipped: CALL_PHONE not granted, SMS only');
+      _appendNote('Emergency call not placed: allow "Phone" for ResQDrive.');
+      return;
+    }
+
+    _calledForIncident = true;
+    try {
+      final result = await phoneCaller.call(number: emergencyNumber);
+      debugPrint(
+        '[CALL] $emergencyNumber for $accidentId: ${result.status.name}'
+        '${result.code == null ? '' : ' (${result.code})'}',
+      );
+      if (!result.isPlaced) {
+        _appendNote(
+          'Emergency call failed (${result.code ?? 'unknown error'}).',
+        );
+      }
+    } catch (e) {
+      debugPrint('[CALL] exception: $e');
+      _appendNote('Emergency call failed (exception).');
+    }
+  }
+
+  void _appendNote(String extra) {
+    final current = _state.note;
+    final note = current == null || current.isEmpty ? extra : '$current $extra';
+    _setState(_state.copyWith(note: note));
   }
 
   Future<void> _captureLocation(String accidentId) async {

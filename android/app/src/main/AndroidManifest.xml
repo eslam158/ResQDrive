@@ -18,6 +18,8 @@
 
     <!-- Send the emergency SMS without the user tapping Send (optional at runtime) -->
     <uses-permission android:name="android.permission.SEND_SMS" />
+    <!-- Place the emergency call after the countdown (optional at runtime) -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <!-- IN_VEHICLE detection (Activity Recognition) -->
