@@ -26,7 +26,7 @@ extension _EmergencyScreenExtension on _MainScreenState {
     };
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -289,7 +289,7 @@ extension _EmergencyScreenExtension on _MainScreenState {
                         ),
                         style: TextStyle(
                           color: p.warn,
-                          fontSize: 11.5,
+                          fontSize: 12,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -530,7 +530,7 @@ extension _EmergencyScreenExtension on _MainScreenState {
                           'لم يتم تأكيد الإرسال أو التسليم من التطبيق.',
                           'Sending/delivery is not confirmed by the app.',
                         ),
-                        style: TextStyle(color: mutedColor, fontSize: 11.5),
+                        style: TextStyle(color: mutedColor, fontSize: 12),
                       ),
                     ),
                 ],

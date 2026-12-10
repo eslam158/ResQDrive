@@ -122,7 +122,9 @@ class _AuthGateState extends State<AuthGate> {
     }
 
     if (_offlineOwner) {
-      return Column(
+      return ColoredBox(
+        color: AuthPalette(widget.isDark).bg,
+        child: Column(
         children: [
           _SignInToSyncBanner(
             isDark: widget.isDark,
@@ -138,6 +140,7 @@ class _AuthGateState extends State<AuthGate> {
             ),
           ),
         ],
+      ),
       );
     }
 
@@ -168,7 +171,9 @@ class _SignInToSyncBanner extends StatelessWidget {
     return Directionality(
       textDirection: isArabic ? TextDirection.rtl : TextDirection.ltr,
       child: Material(
-        color: palette.safeSoft,
+        // safeSoft is translucent: blend it over the opaque page colour so it
+        // reads correctly in both light and dark mode.
+        color: Color.alphaBlend(palette.safeSoft, palette.bg),
         child: SafeArea(
           bottom: false,
           child: Padding(
@@ -198,6 +203,9 @@ class _SignInToSyncBanner extends StatelessWidget {
                   onPressed: onSignIn,
                   style: TextButton.styleFrom(
                     foregroundColor: palette.safe,
+                    minimumSize: const Size(0, 36),
+                    visualDensity: VisualDensity.compact,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     textStyle: const TextStyle(fontWeight: FontWeight.w800),
                   ),
                   child: Text(authTr(isArabic, 'دخول', 'Sign in')),

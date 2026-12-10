@@ -210,7 +210,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   ),
                   style: TextStyle(
                     color: palette.muted,
-                    fontSize: 11.5,
+                    fontSize: 12,
                     height: 1.5,
                   ),
                 ),
@@ -291,7 +291,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
             textAlign: TextAlign.center,
             style: TextStyle(
               color: palette.muted,
-              fontSize: 11.5,
+              fontSize: 12,
               height: 1.5,
             ),
           ),

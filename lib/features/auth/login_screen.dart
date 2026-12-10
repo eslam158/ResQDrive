@@ -220,7 +220,7 @@ class _LoginScreenState extends State<LoginScreen> {
             textAlign: TextAlign.center,
             style: TextStyle(
               color: palette.muted,
-              fontSize: 11.5,
+              fontSize: 12,
               height: 1.5,
             ),
           ),
