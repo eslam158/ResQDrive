@@ -1,20 +1,6 @@
 ﻿part of '../main.dart';
 
 extension _ReusableWidgetsExtension on _MainScreenState {
-  /// Card surface shared by the legacy helpers below.
-  BoxDecoration get modernCardDecoration => BoxDecoration(
-        color: p.surface,
-        borderRadius: BorderRadius.circular(AppRadius.card),
-        border: Border.all(color: p.border),
-        boxShadow: [
-          BoxShadow(
-            color: p.shadow.withValues(alpha: p.isDark ? 0.22 : 0.07),
-            blurRadius: 22,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      );
-
   Widget pageTitle(String title, String subtitle) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -36,8 +22,6 @@ extension _ReusableWidgetsExtension on _MainScreenState {
       ],
     );
   }
-
-  Widget settingsSectionTitle(String title) => SectionHeader(title);
 
   /// Compact stat tile: tinted icon badge, muted label, bold value.
   Widget infoCard(

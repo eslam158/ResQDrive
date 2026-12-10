@@ -1,7 +1,6 @@
 import 'dart:async';
-import 'dart:ui' show FontFeature;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'data/data.dart';
 import 'features/auth/account_screen.dart';

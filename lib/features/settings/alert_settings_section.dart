@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../data/data.dart';
 import '../../theme/app_theme.dart';
@@ -37,7 +37,6 @@ class _AlertSettingsSectionState extends State<AlertSettingsSection> {
   StreamSubscription<AppSettings>? _subscription;
 
   Color get _text => _p.text;
-  Color get _muted => _p.textMuted;
 
   String _tr(String ar, String en) => widget.isArabic ? ar : en;
 
