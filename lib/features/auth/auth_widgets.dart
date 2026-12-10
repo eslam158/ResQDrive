@@ -74,48 +74,44 @@ class AuthPage extends StatelessWidget {
             child: Align(
               alignment: Alignment.topCenter,
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 460),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (onBack != null)
-                        Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: IconButton(
-                            tooltip: authTr(isArabic, 'رجوع', 'Back'),
-                            onPressed: onBack,
-                            icon: Icon(
-                              Icons.arrow_back_rounded,
-                              color: palette.text,
-                            ),
-                          ),
-                        ),
                       Row(
                         children: [
-                          const AppLogo(size: 52),
-                          const SizedBox(width: 12),
+                          if (onBack != null) ...[
+                            _AuthBackButton(
+                              tooltip: authTr(isArabic, 'رجوع', 'Back'),
+                              onPressed: onBack!,
+                              palette: AppPalette.byMode(isDark),
+                            ),
+                            const SizedBox(width: 12),
+                          ],
+                          const AppLogo(size: 40),
+                          const SizedBox(width: 10),
                           Text(
                             'ResQDrive',
                             style: TextStyle(
                               color: palette.text,
-                              fontSize: 21,
+                              fontSize: 19,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 22),
+                      const SizedBox(height: 18),
                       Text(
                         title,
                         style: TextStyle(
                           color: palette.text,
-                          fontSize: 28,
+                          fontSize: 26,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 6),
                       Text(
                         subtitle,
                         style: TextStyle(
@@ -124,9 +120,9 @@ class AuthPage extends StatelessWidget {
                           height: 1.55,
                         ),
                       ),
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 16),
                       AppCard(
-                        padding: const EdgeInsets.all(20),
+                        padding: const EdgeInsets.all(18),
                         child: child,
                       ),
                     ],
@@ -254,5 +250,44 @@ String authErrorMessage(bool isArabic, ResultError error) {
     case ResultErrorCode.invalidState:
     case ResultErrorCode.invalidInput:
       return error.message;
+  }
+}
+
+class _AuthBackButton extends StatelessWidget {
+  const _AuthBackButton({
+    required this.tooltip,
+    required this.onPressed,
+    required this.palette,
+  });
+
+  final String tooltip;
+  final VoidCallback onPressed;
+  final AppPalette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    // Mirrors automatically in RTL via the directional icon.
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: palette.surface,
+        shape: CircleBorder(side: BorderSide(color: palette.border)),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onPressed,
+          child: SizedBox(
+            width: 40,
+            height: 40,
+            child: Icon(
+              Directionality.of(context) == TextDirection.rtl
+                  ? Icons.arrow_forward_rounded
+                  : Icons.arrow_back_rounded,
+              size: 20,
+              color: palette.text,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

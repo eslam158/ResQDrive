@@ -805,11 +805,11 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         appBar: showAlert
             ? null
             : AppBar(
-                toolbarHeight: 64,
+                toolbarHeight: 56,
                 titleSpacing: 20,
                 title: Row(
                   children: [
-                    const AppLogo(size: 40),
+                    const AppLogo(size: 34),
                     const SizedBox(width: 10),
                     Text(
                       'ResQDrive',

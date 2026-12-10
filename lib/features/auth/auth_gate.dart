@@ -130,7 +130,12 @@ class _AuthGateState extends State<AuthGate> {
             onSignIn: _openLogin,
           ),
           Expanded(
-            child: widget.authenticatedBuilder(null, _openLogin),
+            // The banner already consumed the status bar inset.
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: true,
+              child: widget.authenticatedBuilder(null, _openLogin),
+            ),
           ),
         ],
       );
