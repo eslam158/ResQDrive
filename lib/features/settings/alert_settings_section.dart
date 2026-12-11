@@ -200,8 +200,8 @@ class _AlertSettingsSectionState extends State<AlertSettingsSection> {
           _switchRow(
             icon: Icons.phone_in_talk_outlined,
             title: _tr(
-              'اتصال تلقائي بالطوارئ (123)',
-              'Call 123 automatically after a crash',
+              'فتح الاتصال على 123 بعد الحادث',
+              'Open dialer for 123 after a crash',
             ),
             value: _settings.autoCallEmergency,
             onChanged: _setAutoCallEmergency,
