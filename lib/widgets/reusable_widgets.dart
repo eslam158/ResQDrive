@@ -48,7 +48,6 @@ extension _ReusableWidgetsExtension on _MainScreenState {
                   children: [
                     Text(
                       title,
-                      maxLines: 2,
                       style: TextStyle(
                         color: p.textMuted,
                         fontSize: 12,
@@ -58,8 +57,6 @@ extension _ReusableWidgetsExtension on _MainScreenState {
                     const SizedBox(height: 4),
                     Text(
                       value,
-                      maxLines: 2,
-                      overflow: TextOverflow.clip,
                       style: TextStyle(
                         color: p.text,
                         fontWeight: FontWeight.w700,
@@ -99,8 +96,6 @@ extension _ReusableWidgetsExtension on _MainScreenState {
               children: [
                 Text(
                   title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: p.text,
                     fontWeight: FontWeight.w700,
@@ -111,8 +106,6 @@ extension _ReusableWidgetsExtension on _MainScreenState {
                   const SizedBox(height: 3),
                   Text(
                     subtitle,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: p.textMuted, fontSize: 11.5),
                   ),
                 ],
