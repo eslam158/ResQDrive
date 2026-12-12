@@ -1,4 +1,4 @@
-﻿part of '../main.dart';
+part of '../main.dart';
 
 extension _MonitoringScreenExtension on _MainScreenState {
   Widget monitoringScreen() {
@@ -61,13 +61,38 @@ extension _MonitoringScreenExtension on _MainScreenState {
             Icons.location_on_rounded,
             'GPS',
             hasGpsFix
-                ? '${lastLat!.toStringAsFixed(4)}, '
-                    '${lastLng!.toStringAsFixed(4)}'
+                ? tr('الموقع متاح', 'Location available')
                 : (_nativeStatus['gpsEnabled'] == true
                     ? tr('بانتظار أول تحديد', 'Waiting for a fix')
                     : tr('غير متصل', 'Not connected')),
             hasGpsFix ? p.safe : p.warn,
           ),
+          if (hasGpsFix) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () async {
+                  final lat = lastLat;
+                  final lng = lastLng;
+                  if (lat == null || lng == null) return;
+                  final opened = await _launchMapsLocation(lat, lng);
+                  if (!opened && mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(tr(
+                          'تعذر فتح الموقع في الخرائط.',
+                          'Could not open the location in Maps.',
+                        )),
+                      ),
+                    );
+                  }
+                },
+                icon: const Icon(Icons.map_outlined),
+                label: Text(tr('فتح الموقع في الخرائط', 'Open Location in Maps')),
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           infoCard(
             Icons.speed_rounded,

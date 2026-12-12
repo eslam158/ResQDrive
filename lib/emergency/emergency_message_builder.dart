@@ -187,8 +187,10 @@ class EmergencyMessageBuilder {
   static String _formatDateTime(int ms) {
     final date = DateTime.fromMillisecondsSinceEpoch(ms).toLocal();
     String two(int value) => value.toString().padLeft(2, '0');
+    final hour12 = date.hour % 12 == 0 ? 12 : date.hour % 12;
+    final period = date.hour < 12 ? 'AM' : 'PM';
     return '${date.year}-${two(date.month)}-${two(date.day)} '
-        '${two(date.hour)}:${two(date.minute)}';
+        '${two(hour12)}:${two(date.minute)} $period';
   }
 
   static String? _coordinates(Accident accident) {

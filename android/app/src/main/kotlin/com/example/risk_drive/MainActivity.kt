@@ -55,7 +55,7 @@ class MainActivity : FlutterActivity() {
                         ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
                     }
                     if (missing.isEmpty()) {
-                        result.success(controller().hasLocationPermission())
+                        result.success(permissionSummary())
                     } else if (pendingPermissionResult != null) {
                         result.error("BUSY", "A permission request is already running", null)
                     } else {
@@ -109,6 +109,24 @@ class MainActivity : FlutterActivity() {
         })
     }
 
+
+    /** Reports each permission separately because SMS/call are optional features. */
+    private fun permissionSummary(): Map<String, Boolean> {
+        fun granted(permission: String): Boolean =
+            ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+        return mapOf(
+            // The native GPS speed tracker currently requires precise location.
+            "location" to granted(Manifest.permission.ACCESS_FINE_LOCATION),
+            "sms" to granted(Manifest.permission.SEND_SMS),
+            "call" to granted(Manifest.permission.CALL_PHONE),
+            "activityRecognition" to (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                granted(Manifest.permission.ACTIVITY_RECOGNITION)),
+            "notifications" to (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                granted(Manifest.permission.POST_NOTIFICATIONS))
+        )
+    }
+
     /** Location (needed by the service) + notification (Android 13+, so the user can see/stop it). */
     private fun requiredPermissions(): List<String> {
         val list = mutableListOf(
@@ -133,7 +151,7 @@ class MainActivity : FlutterActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == PERMISSION_REQUEST) {
-            pendingPermissionResult?.success(controller().hasLocationPermission())
+            pendingPermissionResult?.success(permissionSummary())
             pendingPermissionResult = null
             controller().onPermissionsChanged()
         }

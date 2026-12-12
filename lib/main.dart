@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'data/data.dart';
 import 'features/auth/account_screen.dart';
@@ -32,8 +33,34 @@ part 'widgets/reusable_widgets.dart';
 String _formatDateTime(int ms) {
   final date = DateTime.fromMillisecondsSinceEpoch(ms).toLocal();
   String two(int value) => value.toString().padLeft(2, '0');
+  final hour12 = date.hour % 12 == 0 ? 12 : date.hour % 12;
+  final period = date.hour < 12 ? 'AM' : 'PM';
   return '${date.year}-${two(date.month)}-${two(date.day)} '
-      '${two(date.hour)}:${two(date.minute)}';
+      '${two(hour12)}:${two(date.minute)} $period';
+}
+
+/// Opens a validated incident location in the device's map application.
+Future<bool> _launchMapsLocation(double latitude, double longitude) async {
+  if (!_hasValidCoordinates(latitude, longitude)) return false;
+  final uri = Uri.https(
+    'www.google.com',
+    '/maps/search/',
+    <String, String>{'api': '1', 'query': '$latitude,$longitude'},
+  );
+  try {
+    return await launchUrl(uri, mode: LaunchMode.externalApplication);
+  } catch (error) {
+    debugPrint('Could not open incident location in Maps: $error');
+    return false;
+  }
+}
+
+bool _hasValidCoordinates(double? latitude, double? longitude) {
+  if (latitude == null || longitude == null) return false;
+  if (!latitude.isFinite || !longitude.isFinite) return false;
+  if (latitude < -90 || latitude > 90 ||
+      longitude < -180 || longitude > 180) return false;
+  return !(latitude == 0 && longitude == 0);
 }
 
 Future<void> main() async {
@@ -303,8 +330,14 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     return value;
   }
 
-  bool get hasGpsFix =>
-      lastLat != null && lastLng != null && _lastSpeedAtMs != null;
+  bool get hasGpsFix {
+    final capturedAt = _lastSpeedAtMs;
+    if (!_hasValidCoordinates(lastLat, lastLng) || capturedAt == null) {
+      return false;
+    }
+    final ageMs = DateTime.now().millisecondsSinceEpoch - capturedAt;
+    return ageMs >= 0 && ageMs <= const Duration(minutes: 2).inMilliseconds;
+  }
 
   /// Product countdown from persisted settings (clamped to 5–30 s).
   int get countdownSeconds =>
@@ -440,7 +473,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       return;
     }
 
-    final granted = await bridge.requestPermissions();
+    final permissions = await bridge.requestPermissions();
     if (!mounted) return;
     _subscribeToNative(bridge);
     await bridge.refreshStatus();
@@ -448,11 +481,18 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() => isMonitoring = true);
 
-    if (!granted && bridge.isSupported) {
+    if (bridge.isSupported && !permissions.allGranted) {
+      final missing = <String>[
+        if (!permissions.location) tr('الموقع', 'Location'),
+        if (!permissions.sms) tr('الرسائل', 'SMS'),
+        if (!permissions.call) tr('المكالمات', 'Calls'),
+        if (!permissions.activityRecognition) tr('التعرف على النشاط', 'Activity recognition'),
+        if (!permissions.notifications) tr('الإشعارات', 'Notifications'),
+      ];
       _showTestError(
         tr(
-          'لم يتم منح كل الأذونات، قد لا تعمل بعض المستشعرات.',
-          'Some permissions were not granted; some sensors may not work.',
+          'بعض الأذونات غير مفعّلة: ${missing.join('، ')}. قد لا تعمل الوظائف المرتبطة بها.',
+          'Some permissions are disabled: ${missing.join(', ')}. Related features may not work.',
         ),
       );
     }

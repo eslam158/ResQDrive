@@ -3,6 +3,26 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+/// Permission state returned by the Android runtime permission flow.
+class NativePermissionSummary {
+  const NativePermissionSummary({
+    required this.location,
+    required this.sms,
+    required this.call,
+    required this.activityRecognition,
+    required this.notifications,
+  });
+
+  final bool location;
+  final bool sms;
+  final bool call;
+  final bool activityRecognition;
+  final bool notifications;
+
+  bool get allGranted =>
+      location && sms && call && activityRecognition && notifications;
+}
+
 /// Flutter <-> Kotlin bridge (Android only).
 ///
 /// Commands  : MethodChannel  "resqdrive/control"
@@ -37,17 +57,40 @@ class NativeBridge {
         .map((e) => Map<String, dynamic>.from(e as Map));
   }
 
-  Future<bool> requestPermissions() async {
-    if (!isSupported) return false;
+  Future<NativePermissionSummary> requestPermissions() async {
+    if (!isSupported) {
+      return const NativePermissionSummary(
+        location: false,
+        sms: false,
+        call: false,
+        activityRecognition: false,
+        notifications: false,
+      );
+    }
     try {
-      return (await _control.invokeMethod<bool>('requestPermissions')) ?? false;
+      final raw = await _control.invokeMethod<Map<Object?, Object?>>(
+        'requestPermissions',
+      );
+      bool value(String key) => raw?[key] == true;
+      return NativePermissionSummary(
+        location: value('location'),
+        sms: value('sms'),
+        call: value('call'),
+        activityRecognition: value('activityRecognition'),
+        notifications: value('notifications'),
+      );
     } on PlatformException catch (e) {
       debugPrint('requestPermissions failed: $e');
-      return false;
     } on MissingPluginException catch (e) {
       debugPrint('requestPermissions unavailable: $e');
-      return false;
     }
+    return const NativePermissionSummary(
+      location: false,
+      sms: false,
+      call: false,
+      activityRecognition: false,
+      notifications: false,
+    );
   }
 
   /// [speedGate] true  = sensors only wake up above ~25 km/h (real driving)
