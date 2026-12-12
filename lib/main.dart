@@ -312,6 +312,9 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   double? lastLng;
   String? lastPredictionLabel;
 
+  // Permission state shown on the Monitoring page (key -> granted).
+  Map<String, bool> _permissions = const <String, bool>{};
+
   bool get isSimulatedTest => _emergencyState.isSimulated;
 
   EmergencyUiState get emergencyState => _emergencyState;
@@ -351,6 +354,8 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     alertSeconds = countdownSeconds;
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => unawaited(_refreshPermissions()));
     final local = widget.localData;
     if (local != null) {
       final controller = EmergencyController(
@@ -404,6 +409,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       final local = widget.localData;
       if (local != null) unawaited(local.ingestNativeOutbox());
       _emergency?.syncUi();
+      unawaited(_refreshPermissions()); // user may have changed them in Settings
       if (mounted) setState(() {});
     }
   }
@@ -837,10 +843,48 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     _emergency?.selectAllContacts();
   }
 
+  // Permissions (Monitoring page)
+  Future<void> _refreshPermissions() async {
+    final bridge = NativeBridge.instance;
+    if (!bridge.isSupported) return;
+    final next = await bridge.permissionStatus();
+    if (!mounted) return;
+    setState(() => _permissions = next);
+  }
+
+  /// Tap on a permission that is not granted: ask for it; if Android refuses
+  /// (denied for good, no dialog any more) offer to open the app settings.
+  Future<void> _fixPermission(String key) async {
+    final bridge = NativeBridge.instance;
+    if (!bridge.isSupported) return;
+    // "Allow all the time" can only be asked after the normal location permission.
+    if (key == 'backgroundLocation' && _permissions['location'] != true) {
+      await bridge.requestPermission('location');
+    }
+    final granted = await bridge.requestPermission(key);
+    await _refreshPermissions();
+    if (!mounted || granted || _permissions[key] == true) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          tr(
+            'لم يتم منح الإذن. يمكنك تفعيله من إعدادات التطبيق.',
+            'Permission not granted. You can enable it from the app settings.',
+          ),
+        ),
+        action: SnackBarAction(
+          label: tr('الإعدادات', 'Settings'),
+          onPressed: () => unawaited(bridge.openAppSettings()),
+        ),
+      ),
+    );
+  }
+
   // Navigation
   void changeTab(int index) {
     if (showAlert) return;
     if (index == 3) _emergency?.refreshContacts();
+    if (index == 1) unawaited(_refreshPermissions());
     setState(() {
       selectedIndex = index;
     });
@@ -877,7 +921,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
                 actions: [
                   if (canOpenAccount)
                     Padding(
-                      padding: const EdgeInsetsDirectional.only(end: 8),
+                      padding: const EdgeInsetsDirectional.only(end: 20),
                       child: IconButton(
                         tooltip: tr('الحساب', 'Account'),
                         style: IconButton.styleFrom(
@@ -916,23 +960,6 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
                         },
                       ),
                     ),
-                  // Live protection badge: mint shield while monitoring.
-                  Padding(
-                    padding: const EdgeInsetsDirectional.only(end: 20),
-                    child: Tooltip(
-                      message: isMonitoring
-                          ? tr('الحماية نشطة', 'Protection active')
-                          : tr('الحماية متوقفة', 'Protection off'),
-                      child: IconBadge(
-                        icon: isMonitoring
-                            ? Icons.verified_user_rounded
-                            : Icons.shield_outlined,
-                        color: isMonitoring ? p.safe : p.textMuted,
-                        size: 44,
-                        radius: 14,
-                      ),
-                    ),
-                  ),
                 ],
               ),
 

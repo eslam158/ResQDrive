@@ -1,6 +1,73 @@
 part of '../main.dart';
 
 extension _MonitoringScreenExtension on _MainScreenState {
+  Widget _permissionTile(
+    String key,
+    IconData icon,
+    String title,
+    String why,
+  ) {
+    final granted = _permissions[key] == true;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: AppCard(
+        onTap: granted ? null : () => unawaited(_fixPermission(key)),
+        padding: const EdgeInsets.all(14),
+        radius: AppRadius.card - 4,
+        child: Row(
+          children: [
+            IconBadge(icon: icon, color: granted ? p.safe : p.warn, size: 42),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      color: p.text,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14.5,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    why,
+                    style: TextStyle(
+                      color: p.textMuted,
+                      fontSize: 12,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            if (granted)
+              Icon(Icons.check_circle_rounded, color: p.safe, size: 24)
+            else
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                decoration: BoxDecoration(
+                  color: p.warn.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  tr('تفعيل', 'Enable'),
+                  style: TextStyle(
+                    color: p.warn,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12.5,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget monitoringScreen() {
     final accelOk = _nativeStatus['hasAccelerometer'] == true;
     final gyroOk = _nativeStatus['hasGyroscope'] == true;
@@ -19,6 +86,59 @@ extension _MonitoringScreenExtension on _MainScreenState {
             ),
           ),
           const SizedBox(height: 22),
+
+          // Permissions (tap one that is off to enable it)
+          if (_permissions.isNotEmpty) ...[
+            SectionHeader(tr('الأذونات', 'Permissions')),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                _permissions.values.every((granted) => granted)
+                    ? tr('كل الأذونات مفعّلة.', 'All permissions are enabled.')
+                    : tr(
+                        'بعض الأذونات غير مفعّلة. اضغط على أي إذن لتفعيله.',
+                        'Some permissions are off. Tap one to enable it.',
+                      ),
+                style: TextStyle(color: p.textMuted, fontSize: 12.5, height: 1.5),
+              ),
+            ),
+            _permissionTile(
+              'location',
+              Icons.location_on_rounded,
+              tr('الموقع', 'Location'),
+              tr('لقياس السرعة وتحديد مكان الحادث',
+                  'To measure speed and locate an accident'),
+            ),
+            _permissionTile(
+              'backgroundLocation',
+              Icons.my_location_rounded,
+              tr('الموقع طوال الوقت', 'Location all the time'),
+              tr('لتستمر المراقبة والتطبيق مغلق',
+                  'So monitoring keeps working when the app is closed'),
+            ),
+            _permissionTile(
+              'activityRecognition',
+              Icons.directions_car_rounded,
+              tr('التعرف على النشاط', 'Activity recognition'),
+              tr('لمعرفة أنك داخل مركبة وتوفير البطارية',
+                  'Detects when you are in a vehicle to save battery'),
+            ),
+            _permissionTile(
+              'notifications',
+              Icons.notifications_active_rounded,
+              tr('الإشعارات', 'Notifications'),
+              tr('لعرض حالة المراقبة والتنبيهات',
+                  'To show monitoring status and alerts'),
+            ),
+            _permissionTile(
+              'call',
+              Icons.call_rounded,
+              tr('الاتصال', 'Phone calls'),
+              tr('للاتصال بالطوارئ بعد الحادث',
+                  'To call emergency services after a crash'),
+            ),
+            const SizedBox(height: 14),
+          ],
 
           // Sensors
           SectionHeader(tr('حالة المستشعرات', 'Sensor status')),
@@ -89,12 +209,14 @@ extension _MonitoringScreenExtension on _MainScreenState {
           infoCard(
             Icons.memory_rounded,
             tr('نموذج الذكاء الاصطناعي', 'AI model'),
-            modelOk
-                ? (lastPredictionLabel ?? tr('جاهز', 'Ready'))
-                : (_nativeStatus['modelError'] != null
-                    ? tr('خطأ في تحميل النموذج', 'Model failed to load')
-                    : tr('غير محمّل', 'Not loaded')),
-            modelOk ? p.safe : p.warn,
+            !isMonitoring
+                ? tr('يعمل عند بدء المراقبة', 'Starts with monitoring')
+                : modelOk
+                    ? (lastPredictionLabel ?? tr('جاهز', 'Ready'))
+                    : (_nativeStatus['modelError'] != null
+                        ? tr('خطأ في تحميل النموذج', 'Model failed to load')
+                        : tr('جارٍ التحميل', 'Loading')),
+            !isMonitoring ? p.textMuted : (modelOk ? p.safe : p.warn),
           ),
 
           const SizedBox(height: 26),

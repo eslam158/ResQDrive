@@ -420,18 +420,11 @@ extension _EmergencyScreenExtension on _MainScreenState {
             ),
             child: Text(
               tr(
-                'لا توجد حالة طوارئ نشطة. جرّب التدفق من شاشة المراقبة بزر "اختبار تنبيه الحادث"، أو أرسل رسالة SMS تجريبية حقيقية إلى أول جهة اتصال للتأكد أن الإرسال التلقائي يعمل على هذا الهاتف.',
-                'No active emergency. Test the flow from Monitoring with "Test Accident Alert", or send a real test SMS to your first contact to confirm automatic sending works on this phone.',
+                'لا توجد حالة طوارئ نشطة. يمكنك تجربة التدفق من شاشة المراقبة بزر "اختبار تنبيه الحادث".',
+                'No active emergency. You can try the flow from Monitoring with "Test Accident Alert".',
               ),
               style: TextStyle(color: mutedColor, fontSize: 12.5, height: 1.5),
             ),
-          ),
-          const SizedBox(height: 12),
-          _emergencySecondaryAction(
-            tr('إرسال رسالة SMS تجريبية', 'Send a test SMS'),
-            Icons.sms_outlined,
-            busy ? null : () => unawaited(sendTestSms()),
-            busy: busy,
           ),
         ];
     }

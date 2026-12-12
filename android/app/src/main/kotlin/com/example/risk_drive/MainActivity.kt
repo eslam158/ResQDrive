@@ -1,8 +1,11 @@
 package com.example.risk_drive
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.example.risk_drive.call.PhoneCaller
@@ -22,6 +25,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
 
     private var pendingPermissionResult: MethodChannel.Result? = null
+    private var pendingSinglePermission: String? = null
 
     // Always fetch it fresh: the service may have released the old instance.
     private fun controller(): MonitoringController = MonitoringHost.get(this)
@@ -78,6 +82,31 @@ class MainActivity : FlutterActivity() {
                         pendingPermissionResult = result
                         ActivityCompat.requestPermissions(this, missing.toTypedArray(), PERMISSION_REQUEST)
                     }
+                }
+                // Current state of every permission the UI lists (no dialog).
+                "permissionStatus" -> result.success(permissionStatus())
+                // Ask for ONE permission (by key). Result = granted afterwards.
+                "requestPermission" -> {
+                    val perm = permissionForKey(call.argument<String>("key") ?: "")
+                    if (perm == null) {
+                        result.success(false)
+                    } else if (ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED) {
+                        result.success(true)
+                    } else if (pendingPermissionResult != null) {
+                        result.error("BUSY", "A permission request is already running", null)
+                    } else {
+                        pendingPermissionResult = result
+                        pendingSinglePermission = perm
+                        ActivityCompat.requestPermissions(this, arrayOf(perm), PERMISSION_REQUEST_SINGLE)
+                    }
+                }
+                // Used when a permission was denied for good (Android no longer shows the dialog).
+                "openAppSettings" -> {
+                    startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                    result.success(null)
                 }
                 else -> result.notImplemented()
             }
@@ -163,6 +192,15 @@ class MainActivity : FlutterActivity() {
             finishPermissionRequest()
         } else if (requestCode == PERMISSION_REQUEST_BACKGROUND) {
             finishPermissionRequest()
+        } else if (requestCode == PERMISSION_REQUEST_SINGLE) {
+            val perm = pendingSinglePermission
+            pendingSinglePermission = null
+            pendingPermissionResult?.success(
+                perm != null &&
+                    ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED
+            )
+            pendingPermissionResult = null
+            MonitoringHost.peek()?.onPermissionsChanged()
         }
     }
 
@@ -189,6 +227,38 @@ class MainActivity : FlutterActivity() {
         )
     }
 
+    private fun permissionStatus(): Map<String, Boolean> {
+        fun has(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
+        return mapOf(
+            "location" to has(Manifest.permission.ACCESS_FINE_LOCATION),
+            "backgroundLocation" to (
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                    has(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            ),
+            "activityRecognition" to (
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                    has(Manifest.permission.ACTIVITY_RECOGNITION)
+            ),
+            "notifications" to (
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                    has(Manifest.permission.POST_NOTIFICATIONS)
+            ),
+            "call" to has(Manifest.permission.CALL_PHONE)
+        )
+    }
+
+    private fun permissionForKey(key: String): String? = when (key) {
+        "location" -> Manifest.permission.ACCESS_FINE_LOCATION
+        "backgroundLocation" ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Manifest.permission.ACCESS_BACKGROUND_LOCATION else null
+        "activityRecognition" ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Manifest.permission.ACTIVITY_RECOGNITION else null
+        "notifications" ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.POST_NOTIFICATIONS else null
+        "call" -> Manifest.permission.CALL_PHONE
+        else -> null
+    }
+
     override fun onDestroy() {
         // Do NOT release the controller here: the foreground service owns it now.
         EventBus.detach()
@@ -202,5 +272,6 @@ class MainActivity : FlutterActivity() {
         const val CALL_CHANNEL = "resqdrive/call"
         private const val PERMISSION_REQUEST = 1001
         private const val PERMISSION_REQUEST_BACKGROUND = 1002
+        private const val PERMISSION_REQUEST_SINGLE = 1003
     }
 }

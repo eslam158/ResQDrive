@@ -1,7 +1,17 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// Release signing: create android/key.properties (already git-ignored) with
+//   storePassword=...  keyPassword=...  keyAlias=...  storeFile=C:/path/to/upload-keystore.jks
+// Without that file the release build falls back to the debug key (fine for `flutter run --release`).
+val keyProps = Properties().apply {
+    val f = rootProject.file("key.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
 }
 
 android {
@@ -25,13 +35,6 @@ android {
         versionName = flutter.versionName
     }
 
-    // Release signing: create android/key.properties (already git-ignored) with
-    //   storePassword=...  keyPassword=...  keyAlias=...  storeFile=C:/path/to/upload-keystore.jks
-    // Without that file the release build falls back to the debug key (fine for `flutter run --release`).
-    val keyProps = java.util.Properties().apply {
-        val f = rootProject.file("key.properties")
-        if (f.exists()) f.inputStream().use { load(it) }
-    }
     signingConfigs {
         if (keyProps.getProperty("storeFile") != null) {
             create("release") {

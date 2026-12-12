@@ -50,6 +50,46 @@ class NativeBridge {
     }
   }
 
+  /// State of every permission the UI lists:
+  /// {location, backgroundLocation, activityRecognition, notifications, call} -> granted?
+  Future<Map<String, bool>> permissionStatus() async {
+    if (!isSupported) return const <String, bool>{};
+    try {
+      final raw = await _control
+          .invokeMapMethod<String, dynamic>('permissionStatus');
+      return <String, bool>{
+        for (final e in (raw ?? const <String, dynamic>{}).entries)
+          e.key: e.value == true,
+      };
+    } on PlatformException catch (e) {
+      debugPrint('permissionStatus failed: $e');
+      return const <String, bool>{};
+    } on MissingPluginException catch (e) {
+      debugPrint('permissionStatus unavailable: $e');
+      return const <String, bool>{};
+    }
+  }
+
+  /// Asks for ONE permission (same keys as [permissionStatus]).
+  /// Returns true when it is granted afterwards.
+  Future<bool> requestPermission(String key) async {
+    if (!isSupported) return false;
+    try {
+      return (await _control
+              .invokeMethod<bool>('requestPermission', {'key': key})) ??
+          false;
+    } on PlatformException catch (e) {
+      debugPrint('requestPermission failed: $e');
+      return false;
+    } on MissingPluginException catch (e) {
+      debugPrint('requestPermission unavailable: $e');
+      return false;
+    }
+  }
+
+  /// Opens this app's page in Android settings (for permissions denied for good).
+  Future<void> openAppSettings() => _invoke('openAppSettings');
+
   /// [speedGate] true  = sensors only wake up above ~25 km/h (real driving)
   ///              false = sensors always on (desk testing)
   Future<void> start({bool speedGate = true}) =>

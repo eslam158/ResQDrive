@@ -74,44 +74,6 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
 
-  Future<void> _forgotPassword() async {
-    if (_busy) return;
-    final email = _email.text.trim();
-    if (!email.contains('@')) {
-      setState(() {
-        _info = null;
-        _error = authTr(
-          widget.isArabic,
-          'اكتب إيميلك الأول عشان نبعت رابط الاستعادة.',
-          'Enter your email first so we can send the reset link.',
-        );
-      });
-      return;
-    }
-
-    setState(() {
-      _busy = true;
-      _error = null;
-      _info = null;
-    });
-
-    final result = await widget.auth.sendPasswordReset(email);
-    if (!mounted) return;
-
-    setState(() {
-      _busy = false;
-      if (result.isFailure) {
-        _error = authErrorMessage(widget.isArabic, result.error!);
-      } else {
-        _info = authTr(
-          widget.isArabic,
-          'بعتنالك رابط استعادة كلمة المرور على الإيميل.',
-          'We sent a password reset link to your email.',
-        );
-      }
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     final palette = AuthPalette(widget.isDark);
@@ -159,18 +121,7 @@ class _LoginScreenState extends State<LoginScreen> {
               icon: Icons.lock_outline_rounded,
             ),
           ),
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: TextButton(
-              onPressed: _busy ? null : _forgotPassword,
-              child: Text(
-                authTr(
-                    widget.isArabic, 'نسيت كلمة المرور؟', 'Forgot password?'),
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-            ),
-          ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 20),
           SizedBox(
             height: 54,
             child: ElevatedButton(
