@@ -26,6 +26,17 @@ class MainActivity : FlutterActivity() {
     // Always fetch it fresh: the service may have released the old instance.
     private fun controller(): MonitoringController = MonitoringHost.get(this)
 
+    /**
+     * Re-send the status without leaving a controller behind. When the service is not running,
+     * MonitoringHost.get() would create a controller (TFLite model + TTS + thread pool) that nobody
+     * ever releases, so it is released again right after the status went out.
+     */
+    private fun emitStatusOnly() {
+        val c = controller()
+        c.emitStatus()
+        if (!c.isMonitoring) MonitoringHost.release()
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
@@ -43,7 +54,7 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "status" -> {
-                    controller().emitStatus()
+                    emitStatusOnly()
                     result.success(null)
                 }
                 "stopAlarm" -> {                              // "I am OK" -> flash + voice off
@@ -54,10 +65,15 @@ class MainActivity : FlutterActivity() {
                     val missing = requiredPermissions().filter {
                         ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
                     }
-                    if (missing.isEmpty()) {
-                        result.success(allRequestedPermissionsGranted())
-                    } else if (pendingPermissionResult != null) {
+                    if (pendingPermissionResult != null) {
                         result.error("BUSY", "A permission request is already running", null)
+                    } else if (missing.isEmpty()) {
+                        if (needsBackgroundLocation()) {
+                            pendingPermissionResult = result
+                            requestBackgroundLocation()
+                        } else {
+                            result.success(allRequestedPermissionsGranted())
+                        }
                     } else {
                         pendingPermissionResult = result
                         ActivityCompat.requestPermissions(this, missing.toTypedArray(), PERMISSION_REQUEST)
@@ -100,7 +116,7 @@ class MainActivity : FlutterActivity() {
         EventChannel(messenger, EVENT_CHANNEL).setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
                 EventBus.attach(events)          // replays a crash that arrived with no UI attached
-                controller().emitStatus()
+                emitStatusOnly()
             }
 
             override fun onCancel(arguments: Any?) {
@@ -138,10 +154,39 @@ class MainActivity : FlutterActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == PERMISSION_REQUEST) {
-            pendingPermissionResult?.success(allRequestedPermissionsGranted())
-            pendingPermissionResult = null
-            controller().onPermissionsChanged()
+            // Android 11+ refuses to show "Allow all the time" together with the foreground
+            // permissions: it must be asked in a second, separate request.
+            if (needsBackgroundLocation()) {
+                requestBackgroundLocation()
+                return
+            }
+            finishPermissionRequest()
+        } else if (requestCode == PERMISSION_REQUEST_BACKGROUND) {
+            finishPermissionRequest()
         }
+    }
+
+    private fun finishPermissionRequest() {
+        pendingPermissionResult?.success(allRequestedPermissionsGranted())
+        pendingPermissionResult = null
+        // Only a RUNNING controller needs to react; do not create one just for this.
+        MonitoringHost.peek()?.onPermissionsChanged() ?: emitStatusOnly()
+    }
+
+    /** Background location is asked after fine location is granted (Android 10 and lower: not needed here). */
+    private fun needsBackgroundLocation(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_BACKGROUND_LOCATION) !=
+            PackageManager.PERMISSION_GRANTED
+
+    private fun requestBackgroundLocation() {
+        ActivityCompat.requestPermissions(
+            this,
+            arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION),
+            PERMISSION_REQUEST_BACKGROUND
+        )
     }
 
     override fun onDestroy() {
@@ -156,5 +201,6 @@ class MainActivity : FlutterActivity() {
         const val SMS_CHANNEL = "resqdrive/sms"
         const val CALL_CHANNEL = "resqdrive/call"
         private const val PERMISSION_REQUEST = 1001
+        private const val PERMISSION_REQUEST_BACKGROUND = 1002
     }
 }

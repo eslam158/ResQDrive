@@ -153,6 +153,22 @@ class LocalData {
     await runStartupTasks();
   }
 
+  /// Ingests the native outbox again while the app is already running.
+  ///
+  /// [runStartupTasks] only runs once per process, but the native service can write a new
+  /// accident (crash with the app closed -> SMS sent natively) while the process stays alive and
+  /// the user later brings the app back to the foreground. Safe to call any time: it does nothing
+  /// until the deferred boxes are open, and replays are idempotent.
+  Future<void> ingestNativeOutbox() async {
+    if (!_db.deferredBoxesOpen) return;
+    try {
+      await outbox.ingest();
+    } catch (e) {
+      await logs.add('recovery', 'Outbox ingest failed on resume: $e',
+          level: LogLevel.error);
+    }
+  }
+
   /// Ingests the native outbox and recovers interrupted work.
   ///
   /// Idempotent and safe to call twice. It does nothing until the deferred

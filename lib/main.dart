@@ -400,6 +400,9 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      // pick up what the native service did while the UI was away (SMS sent, countdown cancelled)
+      final local = widget.localData;
+      if (local != null) unawaited(local.ingestNativeOutbox());
       _emergency?.syncUi();
       if (mounted) setState(() {});
     }

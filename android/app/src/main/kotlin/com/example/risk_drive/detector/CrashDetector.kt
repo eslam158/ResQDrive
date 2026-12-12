@@ -60,6 +60,9 @@ class CrashDetector(
     }
 
     private fun startPostImpactEvaluation(horizontalImpact: Double, timestamp: Long) {
+        // Pressure baseline = the reading from just before the impact (oldest sample of the
+        // pre-impact buffer), not the very first reading of a drive that may be hours old.
+        preImpactBuffer.firstOrNull { it.pressureHpa > 0f }?.let { baselinePressureHpa = it.pressureHpa }
         isEvaluatingPostImpact = true
         impactTimestamp = timestamp
         lastLiveLogTime = timestamp

@@ -25,11 +25,27 @@ android {
         versionName = flutter.versionName
     }
 
+    // Release signing: create android/key.properties (already git-ignored) with
+    //   storePassword=...  keyPassword=...  keyAlias=...  storeFile=C:/path/to/upload-keystore.jks
+    // Without that file the release build falls back to the debug key (fine for `flutter run --release`).
+    val keyProps = java.util.Properties().apply {
+        val f = rootProject.file("key.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    signingConfigs {
+        if (keyProps.getProperty("storeFile") != null) {
+            create("release") {
+                storeFile = file(keyProps.getProperty("storeFile"))
+                storePassword = keyProps.getProperty("storePassword")
+                keyAlias = keyProps.getProperty("keyAlias")
+                keyPassword = keyProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 }
@@ -46,6 +62,9 @@ flutter {
 
 // ADDED: TensorFlow Lite (runs the AI model) + Activity Recognition (IN_VEHICLE)
 dependencies {
-    implementation("org.tensorflow:tensorflow-lite:2.16.1")
+    // LiteRT = the renamed TensorFlow Lite runtime (same org.tensorflow.lite.Interpreter API, so no code
+    // change). tensorflow-lite:2.16.1 is old and not built for 16 KB page-size devices (Android 15+),
+    // which Google Play requires for new releases. Run a full build + a model test after this change.
+    implementation("com.google.ai.edge.litert:litert:1.4.0")
     implementation("com.google.android.gms:play-services-location:21.3.0")
 }

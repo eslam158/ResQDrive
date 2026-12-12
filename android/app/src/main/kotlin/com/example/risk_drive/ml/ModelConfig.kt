@@ -28,6 +28,7 @@ import com.example.risk_drive.sensor.SensorSnapshot
 object ModelConfig {
 
     const val ASSET_PATH = "assets/models/cnn_v6_10.tflite"   // declared in pubspec.yaml
+    const val MODEL_NAME = "cnn_v6_10"
 
     // ---- verified from the file ----
     const val WINDOW_SIZE = 1600

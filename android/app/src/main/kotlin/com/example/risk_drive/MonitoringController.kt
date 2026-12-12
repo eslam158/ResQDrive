@@ -12,6 +12,7 @@ import com.example.risk_drive.activity.VehicleActivityMonitor
 import com.example.risk_drive.alarm.CrashAlarm
 import com.example.risk_drive.bridge.EventBus
 import com.example.risk_drive.detector.CrashDetectionListener
+import com.example.risk_drive.emergency.NativeEmergency
 import com.example.risk_drive.detector.CrashDetector
 import com.example.risk_drive.location.SpeedChangeListener
 import com.example.risk_drive.location.SpeedTracker
@@ -405,9 +406,7 @@ class MonitoringController(context: Context) : SpeedChangeListener, CrashDetecti
 
     private fun emitCrash(source: String, avgGyro: Double?, avgAccDev: Double?, pressureDelta: Float?, prob: Float?) {
         alarm.start()                                 // flash + voice, works even if the UI is closed
-        Log.e(TAG, "[ALERT ] >>> CRASH event sent to Flutter (source=$source, ${f1(speedTracker.currentSpeedKmh.toDouble())} km/h)")
-        EventBus.emit(
-            mapOf(
+        val event = mapOf<String, Any?>(
                 "type" to "crash",
                 "source" to source,
                 "timestamp" to System.currentTimeMillis(),
@@ -417,9 +416,23 @@ class MonitoringController(context: Context) : SpeedChangeListener, CrashDetecti
                 "avgGyro" to avgGyro,
                 "avgAccDeviation" to avgAccDev,
                 "pressureDelta" to pressureDelta?.toDouble(),
-                "crashProbability" to prob?.toDouble()
-            )
+                "crashProbability" to prob?.toDouble(),
+                // What the AI said about THIS impact (null when it did not run, e.g. window not full yet).
+                // Sent even when the rules raised the alert, so Dart can store/show both opinions.
+                "model" to (if (impactModelLabel != null || source == "model") ModelConfig.MODEL_NAME else null),
+                "modelLabel" to impactModelLabel,
+                "modelCrashProbability" to (if (impactModelLabel != null) impactModelCrashProb.toDouble() else null)
         )
+
+        // No Flutter UI attached (app closed, only this service alive): the countdown + SMS + call used to
+        // exist only in Dart, so nobody was messaged. Let the native path do it, and DON'T also send the
+        // event to Dart (it would message the contacts a second time when the app opens).
+        if (EventBus.sink == null && NativeEmergency.handleCrash(appContext, event)) {
+            Log.e(TAG, "[ALERT ] >>> CRASH handled natively (no Flutter UI), source=$source")
+            return
+        }
+        Log.e(TAG, "[ALERT ] >>> CRASH event sent to Flutter (source=$source, ${f1(speedTracker.currentSpeedKmh.toDouble())} km/h)")
+        EventBus.emit(event)
     }
 
     fun emitStatus() {

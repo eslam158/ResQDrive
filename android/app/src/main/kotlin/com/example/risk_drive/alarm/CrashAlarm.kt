@@ -33,6 +33,7 @@ class CrashAlarm(context: Context) {
 
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var phrase = PHRASE
 
     private var running = false
     private var torchOn = false
@@ -67,11 +68,16 @@ class CrashAlarm(context: Context) {
                 Log.e(TAG, "[ALARM ] TextToSpeech init failed (status=$status)")
                 return@TextToSpeech
             }
-            val lang = engine.setLanguage(Locale.US)
+            // Arabic phone + Arabic voice installed -> speak Arabic; anything else -> English.
+            val arabic = Locale("ar")
+            val wantArabic = Locale.getDefault().language == "ar" &&
+                engine.isLanguageAvailable(arabic) >= TextToSpeech.LANG_AVAILABLE
+            val lang = engine.setLanguage(if (wantArabic) arabic else Locale.US)
             if (lang == TextToSpeech.LANG_MISSING_DATA || lang == TextToSpeech.LANG_NOT_SUPPORTED) {
-                Log.e(TAG, "[ALARM ] English (US) voice is not installed on this phone")
+                Log.e(TAG, "[ALARM ] voice is not installed on this phone (arabic=$wantArabic)")
                 return@TextToSpeech
             }
+            phrase = if (wantArabic) PHRASE_AR else PHRASE
             // ALARM stream: audible even when the media volume is low
             engine.setAudioAttributes(
                 AudioAttributes.Builder()
@@ -118,7 +124,7 @@ class CrashAlarm(context: Context) {
     private fun speakNow() {
         val engine = tts ?: return
         if (!ttsReady) return
-        engine.speak(PHRASE, TextToSpeech.QUEUE_FLUSH, null, "resq_crash")
+        engine.speak(phrase, TextToSpeech.QUEUE_FLUSH, null, "resq_crash")
     }
 
     private fun setTorch(on: Boolean) {
@@ -145,6 +151,8 @@ class CrashAlarm(context: Context) {
     companion object {
         private const val TAG = "RESQ"
         const val PHRASE = "Warning! A crash has been detected."
+        // "تحذير! تم اكتشاف حادث." (escaped so the file encoding can never break it)
+        const val PHRASE_AR = "\u062A\u062D\u0630\u064A\u0631! \u062A\u0645 \u0627\u0643\u062A\u0634\u0627\u0641 \u062D\u0627\u062F\u062B."
         private const val BLINK_INTERVAL_MS = 250L      // 250 ms on / 250 ms off
         private const val SPEAK_REPEAT_MS = 5000L       // repeat the sentence every 5 s
         // same as the 20 s "Are you OK?" countdown in the Flutter UI

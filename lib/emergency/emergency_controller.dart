@@ -273,16 +273,23 @@ class EmergencyController {
       return false;
     }
 
-    final confidence =
-        (_num(event['crashProbability']) ?? _num(event['confidence']) ?? 0.9)
-            .clamp(0.0, 1.0)
-            .toDouble();
+    // The AI verdict for this impact (sent by Kotlin even when the rules raised the alert).
+    final modelCrashProb = _num(event['modelCrashProbability']);
+    final modelSaidCrash = event['modelLabel'] == 'CRASH';
+    final confidence = (_num(event['crashProbability']) ??
+            _num(event['confidence']) ??
+            // rules raised the alert: if the AI agrees keep its probability, otherwise the
+            // rules default (a low AI probability must not downgrade a rule-confirmed crash).
+            (modelSaidCrash ? modelCrashProb : null) ??
+            0.9)
+        .clamp(0.0, 1.0)
+        .toDouble();
     final timestamp = _num(event['timestamp'])?.toInt();
     final lat = _num(event['lat']);
     final lng = _num(event['lon']) ?? _num(event['lng']);
     final accuracy = _num(event['accuracyM']) ?? _num(event['accuracy']);
     final speedKmh = _num(event['speedKmh']);
-    final detectionSource = event['source'] == 'model'
+    final detectionSource = (event['source'] == 'model' || modelSaidCrash)
         ? DetectionSource.aiCnn
         : DetectionSource.unknown;
 

@@ -116,6 +116,7 @@ class NativeSnapshotWriter {
         'alertPolicy': settings.alertPolicy.code,
         'immediateAlertThreshold': settings.immediateAlertThreshold,
         'maxRetries': settings.maxRetries,
+        'autoCallEmergency': settings.autoCallEmergency,
         'sendCancellationUpdate': settings.sendCancellationUpdate,
         'userDisplayName': settings.userDisplayName,
         'languageCode': settings.languageCode,

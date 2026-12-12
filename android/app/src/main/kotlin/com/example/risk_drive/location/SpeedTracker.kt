@@ -49,7 +49,10 @@ class SpeedTracker(context: Context) : LocationListener {
     fun startTracking() {
         if (isTracking || !isGpsEnabled) return
         try {
-            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2000L, 2f, this)
+            // minDistance MUST be 0: with a distance filter Android sends no update while the car
+            // is standing still, so the speed would stay at its last driving value (stale speed in
+            // the crash event, and the "vehicle stopped -> sensors sleep" branch would never run).
+            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2000L, 0f, this)
             isTracking = true
         } catch (e: SecurityException) {
             isTracking = false

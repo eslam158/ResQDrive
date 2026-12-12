@@ -30,7 +30,11 @@ class WindowBuffer(
     fun onSnapshot(s: SensorSnapshot) {
         val t = s.timestampNs
         if (nextSampleNs == 0L || t - nextSampleNs > 1_000_000_000L) {
-            nextSampleNs = t           // first sample, or a big gap: resync
+            // First sample, or a gap > 1 s (sensors slept and woke up). Old samples are NOT
+            // contiguous with the new ones, so drop them: otherwise the model would get
+            // stale data spliced to fresh data while fillRatio still says 100%.
+            clear()
+            nextSampleNs = t
         }
         while (t >= nextSampleNs) {
             ModelConfig.fillChannels(s, row)
