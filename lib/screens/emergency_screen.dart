@@ -141,7 +141,7 @@ extension _EmergencyScreenExtension on _MainScreenState {
             ),
           ],
           if (accident != null &&
-              !_hasValidCoordinates(accident.lat, accident.lng)) ...[
+              !_hasValidMapCoordinates(accident.lat, accident.lng)) ...[
             const SizedBox(height: 14),
             _emergencyBanner(
               icon: Icons.location_off_outlined,
@@ -180,34 +180,19 @@ extension _EmergencyScreenExtension on _MainScreenState {
             infoCard(
               Icons.location_on_rounded,
               tr('الموقع', 'Location'),
-              _hasValidCoordinates(accident.lat, accident.lng)
-                  ? tr('متاح', 'Available')
+              _hasValidMapCoordinates(accident.lat, accident.lng)
+                  ? tr('متاح', 'Location available')
                   : tr('غير متاح', 'Unavailable'),
-              _hasValidCoordinates(accident.lat, accident.lng)
+              _hasValidMapCoordinates(accident.lat, accident.lng)
                   ? p.safe
                   : p.warn,
             ),
-            if (_hasValidCoordinates(accident.lat, accident.lng)) ...[
-              const SizedBox(height: 10),
+            if (_hasValidMapCoordinates(accident.lat, accident.lng)) ...[
+              const SizedBox(height: 8),
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton.icon(
-                  onPressed: () async {
-                    final opened = await _launchMapsLocation(
-                      accident.lat!,
-                      accident.lng!,
-                    );
-                    if (!opened && mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(tr(
-                            'تعذر فتح الموقع في الخرائط.',
-                            'Could not open the location in Maps.',
-                          )),
-                        ),
-                      );
-                    }
-                  },
+                  onPressed: () => _openMapLocation(accident.lat, accident.lng),
                   icon: const Icon(Icons.map_outlined),
                   label: Text(tr('فتح الموقع في الخرائط', 'Open Location in Maps')),
                 ),

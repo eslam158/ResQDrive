@@ -29,38 +29,35 @@ part 'screens/emergency_screen.dart';
 part 'screens/settings_screen.dart';
 part 'widgets/reusable_widgets.dart';
 
+bool _hasValidMapCoordinates(double? latitude, double? longitude) =>
+    latitude != null && longitude != null &&
+    latitude.isFinite && longitude.isFinite &&
+    latitude >= -90 && latitude <= 90 &&
+    longitude >= -180 && longitude <= 180;
+
+/// Opens a valid incident/vehicle location in Google Maps.
+Future<void> _openMapLocation(double? latitude, double? longitude) async {
+  if (latitude == null || longitude == null ||
+      !latitude.isFinite || !longitude.isFinite ||
+      latitude < -90 || latitude > 90 ||
+      longitude < -180 || longitude > 180) {
+    return;
+  }
+  final uri = Uri.https('www.google.com', '/maps/search/', {
+    'api': '1',
+    'query': '$latitude,$longitude',
+  });
+  await launchUrl(uri, mode: LaunchMode.externalApplication);
+}
+
 /// Local date/time used by History and the simulated alert message.
 String _formatDateTime(int ms) {
   final date = DateTime.fromMillisecondsSinceEpoch(ms).toLocal();
   String two(int value) => value.toString().padLeft(2, '0');
   final hour12 = date.hour % 12 == 0 ? 12 : date.hour % 12;
-  final period = date.hour < 12 ? 'AM' : 'PM';
+  final period = date.hour >= 12 ? 'PM' : 'AM';
   return '${date.year}-${two(date.month)}-${two(date.day)} '
       '${two(hour12)}:${two(date.minute)} $period';
-}
-
-/// Opens a validated incident location in the device's map application.
-Future<bool> _launchMapsLocation(double latitude, double longitude) async {
-  if (!_hasValidCoordinates(latitude, longitude)) return false;
-  final uri = Uri.https(
-    'www.google.com',
-    '/maps/search/',
-    <String, String>{'api': '1', 'query': '$latitude,$longitude'},
-  );
-  try {
-    return await launchUrl(uri, mode: LaunchMode.externalApplication);
-  } catch (error) {
-    debugPrint('Could not open incident location in Maps: $error');
-    return false;
-  }
-}
-
-bool _hasValidCoordinates(double? latitude, double? longitude) {
-  if (latitude == null || longitude == null) return false;
-  if (!latitude.isFinite || !longitude.isFinite) return false;
-  if (latitude < -90 || latitude > 90 ||
-      longitude < -180 || longitude > 180) return false;
-  return !(latitude == 0 && longitude == 0);
 }
 
 Future<void> main() async {
@@ -82,8 +79,7 @@ Future<void> main() async {
     backend: backend,
     localData: localData,
     onMonitoringStop: () async {
-      // PHASE 7 / NATIVE HOOK: request the monitoring service to stop here.
-      // Removing MainScreen also stops its timers.
+      await NativeBridge.instance.stop();
     },
     finalPush: () async {
       // Best effort: a failure or offline state never blocks sign-out.
@@ -286,10 +282,10 @@ class MainScreen extends StatefulWidget {
 }
 
 class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
-  /// Desktop testing disables the ~25 km/h speed gate. Build with
-  /// `--dart-define=RESQ_SPEED_GATE=true` for real driving.
+  /// Production default: sensors wake only after the vehicle speed gate is met.
+  /// Use --dart-define=RESQ_SPEED_GATE=false only for controlled desk testing.
   static const bool useSpeedGate =
-      bool.fromEnvironment('RESQ_SPEED_GATE', defaultValue: false);
+      bool.fromEnvironment('RESQ_SPEED_GATE', defaultValue: true);
 
   // Navigation
   int selectedIndex = 0;
@@ -330,14 +326,8 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     return value;
   }
 
-  bool get hasGpsFix {
-    final capturedAt = _lastSpeedAtMs;
-    if (!_hasValidCoordinates(lastLat, lastLng) || capturedAt == null) {
-      return false;
-    }
-    final ageMs = DateTime.now().millisecondsSinceEpoch - capturedAt;
-    return ageMs >= 0 && ageMs <= const Duration(minutes: 2).inMilliseconds;
-  }
+  bool get hasGpsFix =>
+      lastLat != null && lastLng != null && _lastSpeedAtMs != null;
 
   /// Product countdown from persisted settings (clamped to 5–30 s).
   int get countdownSeconds =>
@@ -473,7 +463,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       return;
     }
 
-    final permissions = await bridge.requestPermissions();
+    final granted = await bridge.requestPermissions();
     if (!mounted) return;
     _subscribeToNative(bridge);
     await bridge.refreshStatus();
@@ -481,18 +471,11 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() => isMonitoring = true);
 
-    if (bridge.isSupported && !permissions.allGranted) {
-      final missing = <String>[
-        if (!permissions.location) tr('الموقع', 'Location'),
-        if (!permissions.sms) tr('الرسائل', 'SMS'),
-        if (!permissions.call) tr('المكالمات', 'Calls'),
-        if (!permissions.activityRecognition) tr('التعرف على النشاط', 'Activity recognition'),
-        if (!permissions.notifications) tr('الإشعارات', 'Notifications'),
-      ];
+    if (!granted && bridge.isSupported) {
       _showTestError(
         tr(
-          'بعض الأذونات غير مفعّلة: ${missing.join('، ')}. قد لا تعمل الوظائف المرتبطة بها.',
-          'Some permissions are disabled: ${missing.join(', ')}. Related features may not work.',
+          'لم يتم منح كل الأذونات، قد لا تعمل بعض المستشعرات.',
+          'Some permissions were not granted; some sensors may not work.',
         ),
       );
     }

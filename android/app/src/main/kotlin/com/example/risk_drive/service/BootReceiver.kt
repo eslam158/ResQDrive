@@ -1,8 +1,12 @@
 package com.example.risk_drive.service
 
+import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.ContextCompat
 import android.util.Log
 
 /**
@@ -17,6 +21,18 @@ class BootReceiver : BroadcastReceiver() {
         if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         val prefs = context.getSharedPreferences(MonitoringService.PREFS, Context.MODE_PRIVATE)
         if (!prefs.getBoolean(MonitoringService.KEY_ENABLED, false)) return
+
+        // A location foreground service cannot reliably be started from the
+        // background unless the app has the background-location grant.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(
+                context, Manifest.permission.ACCESS_BACKGROUND_LOCATION
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            Log.w("RESQ", "[BOOT] restart skipped: background location permission is not granted")
+            return
+        }
+
         val gate = prefs.getBoolean(MonitoringService.EXTRA_SPEED_GATE, true)
         try {
             MonitoringService.start(context, gate)

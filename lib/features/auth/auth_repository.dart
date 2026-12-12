@@ -31,8 +31,7 @@ class AuthRepository {
   final AuthBackend _backend;
   final LocalData _localData;
 
-  /// Called after a successful sign-out/delete to ask the monitoring layer to
-  /// stop. No native code is invoked here (Phase 6 scope).
+  /// Called after a successful sign-out/delete to stop native monitoring.
   final Future<void> Function()? _onMonitoringStop;
 
   /// PHASE 7 HOOK: the only place SyncService may attempt a final push before

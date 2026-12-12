@@ -55,7 +55,7 @@ class MainActivity : FlutterActivity() {
                         ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
                     }
                     if (missing.isEmpty()) {
-                        result.success(permissionSummary())
+                        result.success(allRequestedPermissionsGranted())
                     } else if (pendingPermissionResult != null) {
                         result.error("BUSY", "A permission request is already running", null)
                     } else {
@@ -109,25 +109,12 @@ class MainActivity : FlutterActivity() {
         })
     }
 
-
-    /** Reports each permission separately because SMS/call are optional features. */
-    private fun permissionSummary(): Map<String, Boolean> {
-        fun granted(permission: String): Boolean =
+    private fun allRequestedPermissionsGranted(): Boolean =
+        requiredPermissions().all { permission ->
             ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+        }
 
-        return mapOf(
-            // The native GPS speed tracker currently requires precise location.
-            "location" to granted(Manifest.permission.ACCESS_FINE_LOCATION),
-            "sms" to granted(Manifest.permission.SEND_SMS),
-            "call" to granted(Manifest.permission.CALL_PHONE),
-            "activityRecognition" to (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
-                granted(Manifest.permission.ACTIVITY_RECOGNITION)),
-            "notifications" to (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-                granted(Manifest.permission.POST_NOTIFICATIONS))
-        )
-    }
-
-    /** Location (needed by the service) + notification (Android 13+, so the user can see/stop it). */
+    /** Foreground location + optional alert/vehicle/notification permissions. */
     private fun requiredPermissions(): List<String> {
         val list = mutableListOf(
             Manifest.permission.ACCESS_FINE_LOCATION,
@@ -151,7 +138,7 @@ class MainActivity : FlutterActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == PERMISSION_REQUEST) {
-            pendingPermissionResult?.success(permissionSummary())
+            pendingPermissionResult?.success(allRequestedPermissionsGranted())
             pendingPermissionResult = null
             controller().onPermissionsChanged()
         }

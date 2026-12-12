@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.util.Log
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
@@ -168,9 +169,10 @@ class MonitoringController(context: Context) : SpeedChangeListener, CrashDetecti
         alarm.release()
     }
 
-    fun hasLocationPermission() = ContextCompat.checkSelfPermission(
-        appContext, Manifest.permission.ACCESS_FINE_LOCATION
-    ) == PackageManager.PERMISSION_GRANTED
+    private fun hasPermission(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(appContext, permission) == PackageManager.PERMISSION_GRANTED
+
+    fun hasLocationPermission() = hasPermission(Manifest.permission.ACCESS_FINE_LOCATION)
 
     // ------------------------------------------------------------------ sensor stream
 
@@ -433,6 +435,20 @@ class MonitoringController(context: Context) : SpeedChangeListener, CrashDetecti
                 "hasGyroscope" to sensorHub.hasGyroscope,
                 "hasBarometer" to sensorHub.hasBarometer,
                 "locationPermission" to hasLocationPermission(),
+                "smsPermission" to hasPermission(Manifest.permission.SEND_SMS),
+                "callPermission" to hasPermission(Manifest.permission.CALL_PHONE),
+                "activityRecognitionPermission" to (
+                    Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                    hasPermission(Manifest.permission.ACTIVITY_RECOGNITION)
+                ),
+                "notificationPermission" to (
+                    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                    hasPermission(Manifest.permission.POST_NOTIFICATIONS)
+                ),
+                "backgroundLocationPermission" to (
+                    Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                    hasPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                ),
                 "gpsEnabled" to speedTracker.isGpsEnabled,
                 "modelReady" to classifier.isReady,
                 "modelError" to classifier.loadError,
