@@ -43,13 +43,14 @@ class AppSettingsAdapter extends TypeAdapter<AppSettings> {
       locationSharingConsentAccepted:
           fields[19] == null ? false : fields[19] as bool,
       locationSharingConsentAcceptedAtMs: (fields[20] as num?)?.toInt(),
+      autoCallEmergency: fields[21] == null ? false : fields[21] as bool,
     );
   }
 
   @override
   void write(BinaryWriter writer, AppSettings obj) {
     writer
-      ..writeByte(21)
+      ..writeByte(22)
       ..writeByte(0)
       ..write(obj.countdownSec)
       ..writeByte(1)
@@ -91,7 +92,9 @@ class AppSettingsAdapter extends TypeAdapter<AppSettings> {
       ..writeByte(19)
       ..write(obj.locationSharingConsentAccepted)
       ..writeByte(20)
-      ..write(obj.locationSharingConsentAcceptedAtMs);
+      ..write(obj.locationSharingConsentAcceptedAtMs)
+      ..writeByte(21)
+      ..write(obj.autoCallEmergency);
   }
 
   @override
