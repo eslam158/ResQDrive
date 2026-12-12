@@ -8,8 +8,10 @@ import '../db/serial_queue.dart';
 import '../db/storage_keys.dart';
 import '../enums/enums.dart';
 import '../models/emergency_alert.dart';
+import '../models/emergency_contact.dart';
 import '../repositories/accident_repository.dart';
 import '../repositories/alert_repository.dart';
+import '../repositories/contacts_repository.dart';
 import '../util/time.dart';
 import 'log_repository.dart';
 
@@ -57,11 +59,13 @@ class NativeOutboxIngestor {
     AppDatabase db, {
     required AccidentRepository accidents,
     required AlertRepository alerts,
+    required ContactsRepository contacts,
     required LogRepository logs,
     String? directory,
     int Function()? clock,
   })  : _accidents = accidents,
         _alerts = alerts,
+        _contacts = contacts,
         _logs = logs,
         directory = directory ?? db.directory,
         _clock = clock ?? nowMs,
@@ -71,6 +75,7 @@ class NativeOutboxIngestor {
 
   final AccidentRepository _accidents;
   final AlertRepository _alerts;
+  final ContactsRepository _contacts;
   final LogRepository _logs;
   final String directory;
   final int Function() _clock;
@@ -234,14 +239,63 @@ class NativeOutboxIngestor {
   }
 
   Future<void> _applyAlertSent(Map<String, dynamic> event) async {
-    await _alerts.markSent(_alertId(event));
+    final id = _alertId(event);
+    await _recordNativeAlert(event, id);
+    await _alerts.markSent(id);
   }
 
   Future<void> _applyAlertFailed(Map<String, dynamic> event) async {
+    final id = _alertId(event);
+    await _recordNativeAlert(event, id);
     await _alerts.applyNativeFailure(
-      _alertId(event),
+      id,
       code: _asString(event['code']) ?? 'NATIVE_FAILURE',
       message: _asString(event['message']),
+    );
+  }
+
+  /// Records the alert row for a result the native path reported.
+  ///
+  /// The native path sends without Hive, so no row exists yet when its
+  /// `alert_sent`/`alert_failed` line arrives. Without this the app would show
+  /// the accident as never alerted, and recovery would later create a queued
+  /// alert for the same contact, offering a second send for a message that is
+  /// already on its way.
+  ///
+  /// Deliberately narrow: a row is created only for a real native send result,
+  /// only for the accident and contact named in that line, with the exact text
+  /// the phone sent, and never over an existing (or tombstoned) key.
+  Future<void> _recordNativeAlert(
+    Map<String, dynamic> event,
+    String alertId,
+  ) async {
+    final accidentId = _requireString(event, 'accidentId');
+    if (_alerts.forAccident(accidentId).any((a) => a.id == alertId)) return;
+
+    final accident = _accidents.byId(accidentId);
+    if (accident == null) {
+      throw FormatException('alert for unknown accident "$accidentId"');
+    }
+    final contactId = _requireString(event, 'contactId');
+    final contact = _contacts.byId(contactId);
+    if (contact == null) {
+      throw FormatException('alert for unknown contact "$contactId"');
+    }
+
+    final created = await _alerts.createForAccident(
+      accident,
+      <EmergencyContact>[contact],
+      _asString(event['body']) ?? '',
+    );
+    if (created.isEmpty) {
+      throw FormatException('alert "$alertId" could not be recorded');
+    }
+
+    // The countdown is over on the phone: the accident is no longer counting
+    // down, whether the hand-over was accepted or rejected.
+    await _accidents.markAlertTriggered(
+      accidentId,
+      TriggerReason.countdownExpired,
     );
   }
 

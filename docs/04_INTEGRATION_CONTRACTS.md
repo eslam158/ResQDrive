@@ -87,9 +87,10 @@ One JSON object per line, append-only, each with a unique `eventId` so ingestion
 {"eventId":"…","type":"accident_detected","at":1767000000000,"accidentId":"…","eventClass":"crash","confidence":0.93,"lat":30.0,"lng":31.2,"accuracyM":12.0,"speedMps":22.0}
 {"eventId":"…","type":"countdown_started","at":…,"accidentId":"…","sec":10}
 {"eventId":"…","type":"countdown_cancelled","at":…,"accidentId":"…"}
-{"eventId":"…","type":"alert_sent","at":…,"accidentId":"…","contactId":"…","kind":"initial"}
-{"eventId":"…","type":"alert_failed","at":…,"accidentId":"…","contactId":"…","kind":"initial","code":"NO_SERVICE"}
+{"eventId":"…","type":"alert_sent","at":…,"accidentId":"…","contactId":"…","kind":"initial","body":"ResQDrive: …"}
+{"eventId":"…","type":"alert_failed","at":…,"accidentId":"…","contactId":"…","kind":"initial","body":"ResQDrive: …","code":"NO_SERVICE"}
 ```
+`body` is the exact text the phone sent (or tried to send). It is optional for old writers, but without it the alert row Dart records for a native send has no message text.
 **Write contract (Kotlin):** for every event, open the file in **append mode**, write exactly one complete line ending in `\n`, and **close the file**. Never keep it open across events and never write a partial line; the rename hand-off below treats the file as one consistent batch.
 
 **Consume contract (Dart):**
@@ -99,6 +100,8 @@ One JSON object per line, append-only, each with a unique `eventId` so ingestion
 4. Repeat on the next pass.
 
 There is no byte cursor and no truncation. Replays are harmless because accident ids and alert keys are deterministic and every repository transition is a compare-and-set.
+
+A native send happens without Hive, so when an `alert_sent`/`alert_failed` line arrives for an alert Dart does not have yet, ingestion creates that one row (same deterministic key, the contact named in the line, the `body` text) and moves the accident out of `countdown`. Otherwise the app would show an accident that was never alerted and recovery would later queue the same alert again, offering a second send for a message that is already on its way.
 
 ## 8. Cloud: Auth + Sync interfaces (Supabase)
 ```dart

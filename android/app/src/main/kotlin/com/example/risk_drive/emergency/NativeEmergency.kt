@@ -48,8 +48,6 @@ object NativeEmergency {
     private const val EMERGENCY_NUMBER = "123"
     private const val SNAPSHOT_FILE = "emergency_snapshot.json"
     private const val OUTBOX_FILE = "native_outbox.jsonl"
-    private const val RETRY_DELAY_MS = 10_000L
-    private const val MAX_NATIVE_ATTEMPTS = 3
     private const val WAKE_LOCK_TIMEOUT_MS = 5 * 60 * 1000L
 
     private val main = Handler(Looper.getMainLooper())
@@ -60,7 +58,6 @@ object NativeEmergency {
     private class Config(
         val countdownSec: Int,
         val autoCall: Boolean,
-        val maxAttempts: Int,
         val userName: String?,
         val arabic: Boolean,
         val contacts: List<Contact>
@@ -168,10 +165,15 @@ object NativeEmergency {
             }
         }
         val body = buildMessage(incident)
-        sendTo(app, incident, body, 0, 1)
+        sendTo(app, incident, body, 0)
     }
 
-    private fun sendTo(app: Context, incident: Incident, body: String, index: Int, attempt: Int) {
+    /**
+     * One attempt per contact, in priority order, exactly like the Dart sender: a rejected hand-over
+     * is not retried. A retry after an unclear result (TIMEOUT) can put the same message on the wire
+     * twice, and the contacts of a crash are the worst audience for a duplicate.
+     */
+    private fun sendTo(app: Context, incident: Incident, body: String, index: Int) {
         val contacts = incident.config.contacts
         if (index >= contacts.size) {
             finish(app, incident)
@@ -181,18 +183,11 @@ object NativeEmergency {
         SmsSender.send(app, contact.phone, body) { ok, code ->
             if (ok) {
                 incident.sentCount++
-                appendOutbox(app, alertEvent("alert_sent", incident, contact, null))
-                sendTo(app, incident, body, index + 1, 1)
+                appendOutbox(app, alertEvent("alert_sent", incident, contact, body, null))
             } else {
-                val retryable = code != "NO_PERMISSION" && code != "EMPTY"
-                if (retryable && attempt < incident.config.maxAttempts) {
-                    Log.w(TAG, "[NATIVE] SMS attempt $attempt failed ($code) -> retry in ${RETRY_DELAY_MS / 1000}s")
-                    main.postDelayed({ sendTo(app, incident, body, index, attempt + 1) }, RETRY_DELAY_MS)
-                } else {
-                    appendOutbox(app, alertEvent("alert_failed", incident, contact, code ?: "NATIVE_FAILURE"))
-                    sendTo(app, incident, body, index + 1, 1)
-                }
+                appendOutbox(app, alertEvent("alert_failed", incident, contact, body, code ?: "NATIVE_FAILURE"))
             }
+            sendTo(app, incident, body, index + 1)
         }
     }
 
@@ -203,12 +198,14 @@ object NativeEmergency {
         releaseWakeLock()
     }
 
-    private fun alertEvent(type: String, incident: Incident, contact: Contact, code: String?) =
+    /** One line per contact. [body] is the exact text the phone sent (or tried to), so Dart can record it. */
+    private fun alertEvent(type: String, incident: Incident, contact: Contact, body: String, code: String?) =
         JSONObject().apply {
             put("type", type)
             put("accidentId", incident.id)
             put("contactId", contact.id)
             put("kind", "initial")
+            put("body", body)
             if (code != null) put("code", code)
         }
 
@@ -283,7 +280,6 @@ object NativeEmergency {
             Config(
                 countdownSec = settings.optInt("countdownSec", 10),
                 autoCall = settings.optBoolean("autoCallEmergency", false),
-                maxAttempts = settings.optInt("maxRetries", 1).coerceIn(1, MAX_NATIVE_ATTEMPTS),
                 userName = if (settings.isNull("userDisplayName")) null else settings.optString("userDisplayName", "").ifBlank { null },
                 arabic = settings.optString("languageCode", "ar").lowercase(Locale.US).startsWith("ar"),
                 contacts = contacts   // Dart already sorted them by priority

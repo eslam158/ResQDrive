@@ -368,6 +368,15 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         unawaited(_recoverPendingAlerts());
       });
     }
+
+    // While this screen is alive it owns the emergency flow: with the event
+    // stream attached, Kotlin hands a crash to Dart and the countdown is on
+    // screen. Kotlin's native path is only for a crash with no Flutter UI at
+    // all (app swiped away), which is why the stream is attached here and not
+    // only when monitoring is started from this screen.
+    if (NativeBridge.instance.isSupported) {
+      _subscribeToNative(NativeBridge.instance);
+    }
   }
 
   /// After the first frame, make sure accidents that recovery moved to
@@ -491,7 +500,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   }
 
   void _subscribeToNative(NativeBridge bridge) {
-    unawaited(_nativeEvents?.cancel());
+    if (_nativeEvents != null) return; // already attached
     _nativeEvents = bridge.events.listen(
       _onNativeEvent,
       onError: (Object error, StackTrace stackTrace) {

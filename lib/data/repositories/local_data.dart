@@ -129,6 +129,7 @@ class LocalData {
         db,
         accidents: accidents,
         alerts: alerts,
+        contacts: contacts,
         logs: logs,
       ),
       recovery: RecoveryService(

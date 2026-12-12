@@ -319,6 +319,7 @@ void main() {
         db,
         accidents: accidents,
         alerts: alerts,
+        contacts: contacts,
         logs: logs,
       );
       await settings.ensureDefaults();
@@ -434,6 +435,73 @@ void main() {
           .firstWhere((alert) => alert.contactId == secondContact.id);
       expect(failed.status, AlertStatus.failed);
       expect(failed.errorCode, 'NO_SERVICE');
+    });
+
+    test('records an alert the native path sent before the app had a row',
+        () async {
+      final contact = await addContact('Mona', '01200000000');
+      final now = DateTime.now().millisecondsSinceEpoch;
+      const body = 'ResQDrive: possible accident at 30.0,31.2';
+
+      await appendLines([
+        {
+          'eventId': 'n1',
+          'type': 'accident_detected',
+          'at': now,
+          'accidentId': 'acc-native-send',
+          'eventClass': 'crash',
+          'confidence': 0.95,
+        },
+        {
+          'eventId': 'n2',
+          'type': 'countdown_started',
+          'at': now,
+          'accidentId': 'acc-native-send',
+          'sec': 10,
+        },
+        {
+          'eventId': 'n3',
+          'type': 'alert_sent',
+          'at': now,
+          'accidentId': 'acc-native-send',
+          'contactId': contact.id,
+          'kind': 'initial',
+          'body': body,
+        },
+      ]);
+
+      final result = await outbox.ingest();
+      expect(result.eventsApplied, 3);
+      expect(result.malformedLines, 0);
+
+      final rows = alerts.forAccident('acc-native-send');
+      expect(rows.length, 1);
+      expect(rows.single.contactId, contact.id);
+      expect(rows.single.message, body);
+      expect(rows.single.status, AlertStatus.sentToCarrier);
+
+      // Out of countdown, so recovery cannot queue a second send for it.
+      final accident = accidents.byId('acc-native-send')!;
+      expect(accident.status, AccidentStatus.alertTriggered);
+      expect(accidents.triggeredWithoutInitialAlerts(),
+          isNot(contains('acc-native-send')));
+
+      // A replayed line neither adds a row nor changes the outcome.
+      await appendLines([
+        {
+          'eventId': 'n3',
+          'type': 'alert_sent',
+          'at': now,
+          'accidentId': 'acc-native-send',
+          'contactId': contact.id,
+          'kind': 'initial',
+          'body': body,
+        },
+      ]);
+      expect((await outbox.ingest()).eventsApplied, 1);
+      expect(alerts.forAccident('acc-native-send').length, 1);
+      expect(alerts.forAccident('acc-native-send').single.status,
+          AlertStatus.sentToCarrier);
     });
 
     test('replaying the same accident event does not duplicate it', () async {
