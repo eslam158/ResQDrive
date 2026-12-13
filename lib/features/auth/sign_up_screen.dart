@@ -201,12 +201,10 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   authTr(
                     widget.isArabic,
                     'الخصوصية: أرقام هواتف جهات الطوارئ والمواقع وسجل التنبيهات '
-                    'تُخزَّن على جهازك وتُنسخ احتياطيًا إلى حسابك السحابي الخاص. '
-                    'يمكنك حذف الحساب والبيانات من شاشة الحساب.',
+                        'تُخزَّن على جهازك وتُنسخ احتياطيًا إلى حسابك السحابي الخاص.',
                     'Privacy: emergency phone numbers, locations and alert '
-                    'history are stored on this device and backed up to your '
-                    'private cloud account. You can delete your account and '
-                    'data from the Account screen.',
+                        'history are stored on this device and backed up to your '
+                        'private cloud account.',
                   ),
                   style: TextStyle(
                     color: palette.muted,
@@ -215,9 +213,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   ),
                 ),
                 InkWell(
-                  onTap: _busy
-                      ? null
-                      : () => setState(() => _consent = !_consent),
+                  onTap:
+                      _busy ? null : () => setState(() => _consent = !_consent),
                   borderRadius: BorderRadius.circular(10),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -229,8 +226,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                             : (value) => setState(
                                   () => _consent = value ?? false,
                                 ),
-                        materialTapTargetSize:
-                            MaterialTapTargetSize.shrinkWrap,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         visualDensity: VisualDensity.compact,
                       ),
                       const SizedBox(width: 4),

@@ -125,59 +125,6 @@ class _AccountScreenState extends State<AccountScreen> {
     Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
-  Future<void> _deleteAccount() async {
-    if (_busy) return;
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: AuthPalette(widget.isDark).card,
-        title: Text(
-          _tr('حذف الحساب', 'Delete account'),
-          style: TextStyle(color: AuthPalette(widget.isDark).text),
-        ),
-        content: Text(
-          _tr(
-            'هيتم حذف حسابك وكل البيانات من السحابة ومن الموبايل. '
-                'العملية دي ماينفعش ترجع. محتاج إنترنت.',
-            'Your account and all data will be deleted from the cloud and '
-                'this phone. This cannot be undone. Internet is required.',
-          ),
-          style: TextStyle(
-            color: AuthPalette(widget.isDark).muted,
-            height: 1.5,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(_tr('إلغاء', 'Cancel')),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(
-              _tr('حذف', 'Delete'),
-              style: TextStyle(color: AuthPalette(widget.isDark).danger),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true || !mounted) return;
-
-    setState(() => _busy = true);
-    final result = await widget.auth.deleteAccount();
-    if (!mounted) return;
-    setState(() => _busy = false);
-
-    if (result.isFailure) {
-      _showMessage(authErrorMessage(widget.isArabic, result.error!));
-      return;
-    }
-    Navigator.of(context).popUntil((route) => route.isFirst);
-  }
-
   void _showMessage(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message)),
@@ -198,8 +145,7 @@ class _AccountScreenState extends State<AccountScreen> {
         return _tr('مفيش إنترنت — هنحاول تلقائيًا',
             'Offline — will retry automatically');
       case SyncState.error:
-        return _tr('فشلت المزامنة — هنحاول تاني',
-            'Sync failed — will retry');
+        return _tr('فشلت المزامنة — هنحاول تاني', 'Sync failed — will retry');
       case SyncState.idle:
         return _tr('جاهز', 'Up to date');
     }
@@ -328,14 +274,14 @@ class _AccountScreenState extends State<AccountScreen> {
                       SizedBox(
                         height: 46,
                         child: OutlinedButton.icon(
-                          onPressed: widget.sync == null || syncing
-                              ? null
-                              : _syncNow,
+                          onPressed:
+                              widget.sync == null || syncing ? null : _syncNow,
                           icon: const Icon(Icons.sync_rounded),
                           label: Text(_tr('مزامنة الآن', 'Sync now')),
                           style: OutlinedButton.styleFrom(
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(AppRadius.badge + 2),
+                              borderRadius:
+                                  BorderRadius.circular(AppRadius.badge + 2),
                             ),
                           ),
                         ),
@@ -366,24 +312,8 @@ class _AccountScreenState extends State<AccountScreen> {
                             foregroundColor: palette.text,
                             side: BorderSide(color: palette.border),
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(AppRadius.badge + 2),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      SizedBox(
-                        height: 48,
-                        child: TextButton.icon(
-                          onPressed: _busy ? null : _deleteAccount,
-                          icon: const Icon(Icons.delete_forever_outlined),
-                          label: Text(
-                            _tr('حذف الحساب', 'Delete account'),
-                          ),
-                          style: TextButton.styleFrom(
-                            foregroundColor: palette.danger,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(AppRadius.badge + 2),
+                              borderRadius:
+                                  BorderRadius.circular(AppRadius.badge + 2),
                             ),
                           ),
                         ),
