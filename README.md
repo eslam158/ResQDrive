@@ -1,245 +1,225 @@
+<div align="center">
+
 # ResQDrive
 
-**Offline AI-Based Accident Detection Mobile Application**
+**Offline AI crash detection that calls for help when you can't.**
 
-ResQDrive is a Flutter mobile application that detects potential road accidents using on-device machine learning and smartphone sensors. It runs crash inference locally on Android, can keep monitoring through a foreground service, and provides a local emergency-assistance flow for alerting trusted contacts.
+![Android](https://img.shields.io/badge/Android-3DDC84?logo=android&logoColor=white)
+![Flutter](https://img.shields.io/badge/Flutter-02569B?logo=flutter&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?logo=kotlin&logoColor=white)
+![LiteRT](https://img.shields.io/badge/LiteRT%20(TFLite)-FF6F00?logo=tensorflow&logoColor=white)
+![Supabase](https://img.shields.io/badge/Supabase-3ECF8E?logo=supabase&logoColor=white)
 
-Arabic overview: `README_AR.md`
+Graduation project · DEPI · Cairo, 2026
 
-## Key Features
+[**Defense slides (PDF)**](docs/presentation/ResQDrive-defense.pdf) · [PPTX](docs/presentation/ResQDrive-defense.pptx) · [Arabic README](README_AR.md)
 
-- Offline accident detection using on-device TensorFlow Lite model assets.
-- Accelerometer/gyroscope/barometer sensor analysis.
-- Crash, near-miss, and normal-driving classification (rules + ML classifier).
-- Android foreground monitoring service with a local crash alarm (flash + spoken warning).
-- Emergency countdown with clear user confirmation and cancellation.
-- Best-effort GPS location capture with timeout and last-known fallback.
-- Emergency contacts with validation and Egyptian/international phone normalization.
-- Durable local alert records with retry/backoff, idempotency, and restart recovery.
-- Manual SMS composer handoff and a manual ambulance dialer action (123).
-- Local Hive persistence with optional Supabase auth/cloud sync.
-- English/Arabic UI with emergency accessibility improvements.
+<img src="docs/screenshots/02-home.webp" alt="ResQDrive home screen, monitoring stopped and active" width="100%">
 
-## Technologies
+</div>
 
-- **App:** Flutter / Dart (SDK `>=3.0.0 <4.0.0`)
-- **Local storage:** Hive CE
-- **Location:** `geolocator`
-- **Launching SMS/dialer/maps:** `url_launcher`
-- **Connectivity:** `connectivity_plus`
-- **Backend (optional):** Supabase (`supabase_flutter`)
-- **Native:** Android Kotlin, foreground service, TensorFlow Lite interpreter
-- **AI assets:** `assets/models/` (`cnn_v6_10.tflite`, Random Forest feature/model files)
-- **Sensors:** accelerometer, gyroscope, barometer; activity recognition via Google Play services
+ResQDrive is an Android app (Flutter UI + native Kotlin service) that detects a possible road accident **on the phone itself, with no internet connection**. It reads the motion sensors in a foreground service, decides with a rule engine, classifies the impact with an on-device LiteRT (TensorFlow Lite) model, and starts a countdown. If the driver does not answer "I'm OK", ResQDrive alerts the emergency contacts with the location and can place a call to 123.
 
-Model training tooling is not included in this repository; the app consumes the bundled model assets.
+## Screenshots
 
-## Project Status
+<img src="docs/screenshots/01-onboarding.webp" alt="Sign in, sign up and account screens" width="100%">
 
-Under development. Core accident detection and the local emergency flow are implemented. Remote messaging integrations, native crash-event replay/ACK, and real-device validation remain incomplete or unverified (see [Implemented vs. Not Implemented](#implemented-vs-not-implemented)).
+*Sign up once. Detection and the emergency flow keep working offline.*
 
-## Platform Support
+<img src="docs/screenshots/02-home.webp" alt="Home screen" width="100%">
 
-- **Android:** primary target. Native monitoring, permissions, foreground service, crash alarm, and the Flutter↔Kotlin bridge are Android-only.
-- **iOS / web / desktop:** the Flutter UI can run, but `NativeBridge` reports unsupported and the app operates without native crash monitoring.
+*One tap starts monitoring. Live speed and GPS status on the home screen.*
 
-## Project Structure
+<img src="docs/screenshots/03-monitoring.webp" alt="Monitoring screen with permissions and sensor status, and the persistent notification" width="100%">
+
+*Permissions at a glance (tap one to enable it), live sensor status, and the persistent protection notification.*
+
+<img src="docs/screenshots/04-emergency.webp" alt="Emergency screen and crash countdown" width="100%">
+
+*A 10-second countdown to say "I'm OK". Otherwise the emergency contacts are alerted.*
+
+<img src="docs/screenshots/05-settings.webp" alt="Settings screens" width="100%">
+
+*Light and dark themes, Arabic and English, alert options, and up to 5 emergency contacts.*
+
+## How it works
+
+```mermaid
+flowchart LR
+  S["Accelerometer, gyroscope, rotation vector<br/>100 Hz, foreground service"] --> W["Resampled window<br/>1600 x 9, 16 s"]
+  W --> R{"Rules<br/>impact + stillness"}
+  W --> M["LiteRT CNN<br/>CRASH / NEAR_MISS / NORMAL"]
+  R -->|crash event| C["Countdown<br/>10 s default"]
+  M -.->|verdict reported| C
+  C -->|I am OK| X["Cancelled<br/>nothing is sent"]
+  C -->|expires| H["SMS with coordinates<br/>+ optional call to 123"]
+```
+
+The **rules own the alert**. The model reports its verdict with the event, but it does not fire the alert on its own (`MODEL_DRIVES_ALERT = false`) until it has been validated on real driving data.
+
+## Key features
+
+**Detection (all on-device)**
+- Accelerometer, gyroscope and rotation vector at 100 Hz, converted to an earth-aligned frame so the phone can sit in any orientation. Barometer at 5 Hz, used only for a pressure change, never as a model input.
+- Rule engine plus a CNN (`cnn_v6_10.tflite`) that classifies the last 16 seconds as `CRASH`, `NEAR_MISS` or `NORMAL`.
+- Battery-aware gates: sensors start when Google Activity Recognition reports `IN_VEHICLE` or the speed passes 25 km/h, and stop below 10 km/h.
+
+**Background monitoring**
+- Foreground service (type `location`) with a persistent notification and a wake lock while the sensors run.
+- Restarts after a reboot or an app update if monitoring was on and "Allow all the time" location is granted.
+- On impact the phone blinks its flash and speaks a warning.
+- When the Flutter UI is not running, `NativeEmergency` runs the countdown, the SMS and the call natively. A notification button cancels it ("I'm OK"). Events are written to a native outbox and ingested by the app the next time it opens.
+
+**Emergency response**
+- Countdown of 10 s by default (adjustable from 5 to 30), with a full-screen "I'm OK" action.
+- Best-effort GPS: fresh fix bounded to 5 s by default, a labelled last-known fallback, and rejection of `0,0`, poor-accuracy and stale fixes. A missing fix never blocks the alert.
+- Bilingual (Arabic / English) message with the name, a reference code, time, written-out coordinates and a Google Maps link, trimmed to fit two SMS segments.
+- SMS is sent in the background when `SEND_SMS` is granted. Without it nothing is sent automatically: the alerts stay queued, the screen asks the user to allow SMS, and each alert has an "Open SMS composer" button for a manual send.
+- Optional automatic call to 123 (off by default, needs `CALL_PHONE`) and a manual "Call ambulance 123" button that opens the dialer after a confirmation.
+- Up to 5 active emergency contacts with validation and Egyptian / international phone normalization.
+
+**Data and reliability**
+- Everything is stored locally in Hive CE: accidents, alerts, contacts, settings, trips and logs. The phone is the source of truth.
+- Durable alert records with deterministic IDs (no duplicates), one-sender-at-a-time claims, retry with backoff, and recovery after a restart.
+- Honest alert states: `queued`, `sending`, `composerOpened`, `sentToCarrier`, `failed`, `cancelled`, `abandoned`. The app never claims `delivered`, because the carrier flow does not report it.
+- Account and optional cloud backup with Supabase (email auth, row-level security, and an Edge Function for account deletion).
+
+**UI**
+- Arabic-first UI with English, dark and light themes, one font (IBM Plex Sans Arabic), 48 px touch targets and screen-reader labels on the countdown and alert states.
+
+## Detection details
+
+| Parameter | Value |
+|---|---|
+| Sensor rate | 100 Hz (accelerometer, gyroscope, rotation vector). Barometer 5 Hz |
+| Window | Ring buffer resampled by zero-order hold into `float32 [1, 1600, 9]` (16 s). The buffer resets on a gap longer than 1 s |
+| Channels | ax, ay, az, gx, gy, gz, \|acc\|, \|gyro\|, validity mask. Units: g and deg/s. No normalization |
+| Impact rule | Earth-aligned horizontal acceleration above 25 m/s² |
+| Outcome check | 4 s after impact. The first 1.8 s is ignored as settling, then the phone must be still: mean gyro below 1.2 rad/s and mean acceleration deviation below 2.0 m/s² |
+| Cooldown | 7 s, so one crash is not counted twice |
+| Model | `cnn_v6_10.tflite`, output `float32 [1, 3]`, two threads. Classified after the impact when the buffer holds a full 16 s window. An earlier impact is covered by the rules alone |
+| Speed gate | Default **on**. `--dart-define=RESQ_SPEED_GATE=false` keeps the sensors always on, for desk testing |
+
+## Emergency timeline
+
+| Time | Step |
+|---|---|
+| 0:00 | Impact. The crash event reaches Flutter and an accident record is written |
+| +0:04 | Stillness check (first 1.8 s ignored as settling) |
+| 0:04 | Countdown starts (10 s by default). "I'm OK" cancels, and nothing leaves the phone |
+| 0:14 | One message per contact, up to five, with the coordinates |
+| 0:15 | If the switch is on and `CALL_PHONE` is granted, a real call to 123 is placed |
+
+## Permissions
+
+| Permission | Why | Requested |
+|---|---|---|
+| `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION` | Speed and the crash location | Runtime |
+| `ACCESS_BACKGROUND_LOCATION` | Keeps monitoring working when the app is closed and after a reboot ("Allow all the time") | Runtime, second step |
+| `ACTIVITY_RECOGNITION` | Detects `IN_VEHICLE` to save battery | Runtime |
+| `POST_NOTIFICATIONS` (API 33+) | Persistent notification and the crash notification | Runtime |
+| `SEND_SMS` | Background alert SMS. Without it the alerts stay queued and can be sent manually from the SMS composer | Runtime |
+| `CALL_PHONE` | Optional automatic call to 123 | Runtime |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION` | The monitoring service | Manifest |
+| `WAKE_LOCK` | Keeps the CPU awake while the sensors run | Manifest |
+| `RECEIVE_BOOT_COMPLETED` | Restarts monitoring after a reboot or update | Manifest |
+| `INTERNET` | Sign-in and optional sync | Manifest |
+
+The **Monitoring** screen shows the state of the five user-facing permissions (location, location all the time, activity recognition, notifications, calls) and lets you enable a missing one with one tap. There is no contacts or call-log permission. Contacts are typed in manually.
+
+## Architecture
+
+```mermaid
+flowchart TB
+  subgraph Flutter["Flutter / Dart"]
+    UI["Screens, theme, navigation"]
+    EC["EmergencyController<br/>countdown, contacts, alerts"]
+    DB[("Hive CE<br/>local source of truth")]
+  end
+  subgraph Android["Android / Kotlin"]
+    MS["MonitoringService<br/>sensors, rules, LiteRT, alarm"]
+    NE["NativeEmergency<br/>works with no UI"]
+    SMS["SmsSender, PhoneCaller,<br/>BootReceiver"]
+  end
+  UI --> EC --> DB
+  EC <-->|"MethodChannel resqdrive/control<br/>EventChannel resqdrive/events"| MS
+  MS --> NE --> SMS
+  DB -.->|optional sync| SB[("Supabase")]
+```
 
 ```text
 lib/
   main.dart                 App shell, startup, emergency/native wiring
-  screens/                  Home, monitoring, emergency, history, settings, accident alert
-  features/                 Auth, contacts, settings, sync, system test
-  emergency/                EmergencyController, location, message builder, SMS/call launcher, coordination
-  data/                     Hive database, models/adapters, repositories, recovery/outbox services
-  services/                 NativeBridge (MethodChannel/EventChannel)
-  widgets/                  Shared UI widgets
+  screens/                  Home, monitoring, emergency, settings, accident alert
+  features/                 auth, contacts, settings, sync, system test
+  emergency/                EmergencyController, location, message builder, SMS/call, coordination
+  data/                     Hive database, models, repositories, recovery and native-outbox services
+  services/                 NativeBridge (MethodChannel / EventChannel)
+  theme/ widgets/           Design system and shared widgets
 android/app/src/main/kotlin/com/example/risk_drive/
-                            MonitoringService/Controller, crash detection, alarm, TFLite, sensors
-assets/models/              Bundled on-device model assets
-supabase/                   SQL migrations and delete-account Edge Function
-docs/                       Architecture, data model, integration, testing and Supabase guides
-test/                       Unit and widget tests
+  service/                  MonitoringService, MonitoringHost, BootReceiver
+  sensor/ math/ ml/         SensorHub, coordinate transform, window buffer, CrashClassifier
+  detector/                 CrashDetector (rules + post-impact stillness check)
+  activity/ location/       Activity Recognition, speed tracker
+  alarm/ emergency/ sms/ call/   Crash alarm, NativeEmergency, SmsSender, PhoneCaller
+  bridge/                   EventBus (buffers events while the UI is detached)
+supabase/                   SQL migrations and the delete-account Edge Function
+docs/                       Presentation, screenshots and guides
 ```
 
-## Emergency System
+## Tech stack
 
-### Emergency flow and user confirmation
+Flutter / Dart · Kotlin (Java 17) · LiteRT 1.4.0 (TensorFlow Lite runtime) · Google Play services (activity recognition, location) · Hive CE · `geolocator` · `url_launcher` · `connectivity_plus` · Supabase (`supabase_flutter`) · IBM Plex Sans Arabic (SIL OFL).
 
-1. A crash event arrives from the native Android monitoring service via `NativeBridge` (`resqdrive/events`), or a simulated System Test is started from the UI.
-2. `EmergencyController` validates and serializes the action, suppresses duplicate events, and records an `Accident` in Hive (`detected` → `countdown` or `alertTriggered`).
-3. The countdown is settings-driven and clamped; a high-confidence policy can trigger immediately.
-4. The user can cancel (“I am OK”) or confirm help. Destructive/irreversible actions use explicit confirmation dialogs and busy guards to prevent double actions.
-5. The app builds an AR/EN emergency message and creates one alert record per selected contact, with a frozen recipient snapshot.
-6. The real SMS is handed to the user through the system SMS composer (`sms:` URI). **ResQDrive does not send SMS automatically and does not request `SEND_SMS`.**
-7. The composer handoff is recorded as `composerOpened` (waiting for the user). `sentToCarrier` and `delivered` are not claimed unless separately evidenced.
+Model training code is not part of this repository. The app consumes the trained `.tflite` asset.
 
-### GPS location handling and fallback
+## Getting started
 
-`LocationService` captures emergency location best-effort:
-
-- Timeout-bounded fresh GPS fix.
-- Optional last-known location fallback, clearly labeled as not fresh.
-- Explicit unavailable states for permission denied, permanently denied, location services disabled, timeout, invalid fix, and errors.
-- Rejection of invalid coordinates (including `0,0`), poor accuracy, and stale fixes.
-- Location failure never blocks the emergency countdown or alert-record creation; the message states when location is unavailable.
-- The emergency message includes a maps link only for valid coordinates.
-
-### Emergency contacts and phone normalization
-
-- Contacts are managed from the contacts screen with add, edit, delete, reorder, and active/inactive toggles.
-- Validation: non-empty name (max 60 characters), valid phone, duplicate-phone rejection, at most five active contacts, soft delete.
-- `PhoneNormalizer` supports conservative E.164 international numbers and preserves Egyptian formats: local `0...`, `+20...`, `0020...`, and Arabic-Indic digits.
-- Consent fields exist in the contact model (`pending`, `confirmed`, `withdrawn`, `unreachable`); new contacts default to `pending`. **A dedicated recipient-consent onboarding/opt-out UI is not implemented and consent is not yet enforced by the send path.**
-- Contacts are entered manually; there is no device contact picker or contacts permission.
-
-### Local alert persistence, retry, and recovery
-
-- Alert records are durable Hive records with recipient snapshots, message text, status, retry count, next-retry time, and error details.
-- Alert IDs are deterministic, so creating the same initial alerts is idempotent.
-- `claimForSending` ensures only one send attempt can claim an alert at a time.
-- Failed composer attempts apply backoff and can become `abandoned` after retry limits.
-- `recoverSending()` and `RecoveryService` handle alerts/accidents interrupted by a crash or restart.
-- Recovery may create queued alert records for recovered incidents; it does not auto-open the SMS composer. A fresh-confirmation policy for recovery-created records remains an open product decision.
-
-### Alert status meanings
-
-| Status | Meaning |
-|---|---|
-| `queued` | Alert record created; no composer handoff yet. |
-| `sending` | Transient claim before opening the composer. |
-| `composerOpened` | SMS composer opened by the OS; the user may edit, cancel, or not send. Not proof of sending. |
-| `sentToCarrier` | Send evidence only where explicitly supported; not claimed by the normal composer flow. |
-| `delivered` | Delivery evidence only; not claimed by the normal composer flow. |
-| `failed` | Composer/open attempt failed. |
-| `cancelled` | Alert cancelled before sending. |
-| `abandoned` | No longer actionable after recovery/retry policy. |
-
-### Manual emergency call launcher
-
-- The emergency screen offers **Call ambulance 123** behind a confirmation dialog.
-- It uses a `tel:123` intent to open the device dialer via `url_launcher`.
-- The app explicitly states that the call is **not** placed automatically and does **not** detect call initiation or completion.
-- The real dialer behavior has not been verified on a physical device in this repository state.
-
-### Accessibility and emergency UI
-
-- Visible phase/status banners, including no-contact and unavailable-location conditions.
-- Busy-state feedback and disabled actions while an emergency action is in flight.
-- Confirmation dialogs with clear cancel paths for confirm-help, mark-safe, and ambulance-dialer actions.
-- Semantics and live-region labels for the phase header, countdown, contacts, and alerts.
-- Minimum 48 px touch targets and a vertical, one-handed action layout.
-- Explicit status labels distinguish queued, composer opened, sent to carrier, delivered, failed, cancelled, and abandoned.
-- TalkBack traversal and small-screen/locked-screen behavior have not been verified on a real device.
-
-## Implemented vs. Not Implemented
-
-### Implemented
-
-- On-device crash detection and native monitoring service.
-- Emergency countdown, cancel/confirm/complete actions, and duplicate suppression.
-- GPS capture with timeout, validity/staleness checks, and last-known fallback.
-- AR/EN emergency message builder with sanitization and SMS segment estimation.
-- Local durable alert records, recipient snapshots, retry/backoff, idempotency, and restart recovery.
-- SMS composer handoff and manual ambulance dialer handoff.
-- Emergency contact management and Egyptian/international phone normalization.
-- Emergency screen confirmations, busy guards, status labels, and accessibility semantics.
-- Optional Supabase auth/sync and SQL migrations.
-
-### Not implemented / externally dependent / not verified
-
-- **Automatic SMS sending:** not implemented; no `SEND_SMS` permission.
-- **SMS sent/delivered tracking:** not provided by the composer flow.
-- **WhatsApp integration:** not implemented. No Meta Cloud API client, templates, webhook handler, or messaging backend exists.
-- **Dynamic multi-channel coordinator:** a tested skeleton exists under `lib/emergency/coordination/`, but it is not wired into the live emergency flow.
-- **Native crash-event durability:** no stable native incident/event ID, no native durable outbox producer, no replay, and no Dart→native ACK. Live EventChannel events can be missed if Flutter is detached.
-- **Boot recovery:** no `RECEIVE_BOOT_COMPLETED` permission and no boot receiver.
-- **Recipient consent UI/enforcement:** consent fields exist, but there is no consent onboarding/opt-out screen and the send path does not enforce consent status.
-- **Android build and real-device verification:** not performed in the current documented verification pass.
-- **Background/locked-screen/OEM/Android 13–15 behavior, TalkBack, real SMS/call behavior:** not verified.
-
-## Permissions
-
-Declared in `android/app/src/main/AndroidManifest.xml`:
-
-- `INTERNET`
-- `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`
-- `ACCESS_BACKGROUND_LOCATION` (declared but **not requested** by the current runtime flow)
-- `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`
-- `POST_NOTIFICATIONS`
-- `WAKE_LOCK`
-- `ACTIVITY_RECOGNITION` and Google Play services activity recognition
-
-Runtime requests in `MainActivity` cover fine/coarse location, activity recognition (API 29+), and notifications (API 33+).
-
-**Not declared:** `SEND_SMS`, `RECEIVE_BOOT_COMPLETED`, exact-alarm, or full-screen-intent permissions.
-
-## Backend (Supabase, Optional)
-
-The phone's Hive database is the source of truth. Supabase is an optional per-user backup/auth/sync backend.
-
-- Migrations: `supabase/migrations/`
-- Edge Function: `supabase/functions/delete-account/`
-- Setup guide: `supabase/README.md` and `docs/07_SUPABASE_SETUP_GUIDE.md`
-- Sync rules: `docs/06_SUPABASE_CLOUD_SYNC.md`
-
-Never commit real credentials. The app reads the public project URL and anon key from Dart defines loaded from `env.json`; the service-role key must never be placed in the app or repository.
-
-## Setup
-
-### Prerequisites
-
-- Flutter SDK with Dart `>=3.0.0 <4.0.0`.
-- Android Studio / Android SDK and an Android device or emulator.
-- Internet access for the initial dependency download.
-
-### 1. Install dependencies
+**Prerequisites:** Flutter SDK (Dart `>=3.0.0 <4.0.0`), Android Studio with the Android SDK, JDK 17, and a **real Android device** (the sensors are not available on most emulators).
 
 ```bash
 flutter pub get
 ```
 
-### 2. (Optional) Configure Supabase
+### Configure Supabase (required for the first sign-in)
 
-The app starts without Supabase configuration using local/unavailable auth. To enable Supabase auth/sync:
-
-1. Copy the template:
-
-   ```bash
-   # PowerShell
-   Copy-Item env.example.json env.json
-   ```
-
-2. Fill in your public project values:
-
-   ```json
-   {
-     "SUPABASE_URL": "https://YOUR-PROJECT-REF.supabase.co",
-     "SUPABASE_ANON_KEY": "YOUR-ANON-PUBLIC-KEY"
-   }
-   ```
-
-3. Run the app with the env file:
-
-   ```bash
-   flutter run --dart-define-from-file=env.json
-   ```
-
-`env.json` is git-ignored. Follow `supabase/README.md` to apply migrations and deploy the `delete-account` function.
-
-### 3. Run the app
+The first launch shows the sign-in screen, and an account is created online once. Without a Supabase configuration the sign-in is unavailable, so configure it before running:
 
 ```bash
-# Desk testing: sensors always available, no speed gate
-flutter run
-
-# Real driving: enable the native speed gate
-flutter run --dart-define=RESQ_SPEED_GATE=true
+# PowerShell
+Copy-Item env.example.json env.json
 ```
 
-The native crash detector uses bundled model assets from `assets/models/`, declared in `pubspec.yaml`.
+```json
+{
+  "SUPABASE_URL": "https://YOUR-PROJECT-REF.supabase.co",
+  "SUPABASE_ANON_KEY": "YOUR-ANON-PUBLIC-KEY"
+}
+```
 
-### 4. Regenerate Hive adapters (only if models change)
+`env.json` is git-ignored. Use only the public anon key in the app, and never the service-role key. See [`supabase/README.md`](supabase/README.md) to apply the migrations and deploy the `delete-account` function. After the first sign-in the whole app works offline.
+
+### Run
+
+```bash
+# Desk testing: sensors always on, no speed gate
+flutter run --dart-define-from-file=env.json --dart-define=RESQ_SPEED_GATE=false
+
+# Real driving: speed / activity gate on (default)
+flutter run --dart-define-from-file=env.json
+```
+
+To test the crash flow without driving, use **System Test** on the Monitoring screen. For a real detection on a desk, use the flag above and give the phone a firm jolt, then keep it still for 4 seconds.
+
+### Build a release APK
+
+```bash
+flutter build apk --release --dart-define-from-file=env.json
+```
+
+Create `android/key.properties` (git-ignored) with `storeFile`, `storePassword`, `keyAlias` and `keyPassword` to sign with your keystore. Without it the build falls back to the debug key, which is fine for a demo but not for publishing. Change `applicationId` (`com.example.risk_drive`) before publishing.
+
+### Regenerate Hive adapters (only if the models change)
 
 ```bash
 dart run build_runner build --delete-conflicting-outputs
@@ -247,45 +227,44 @@ dart run build_runner build --delete-conflicting-outputs
 
 ## Testing
 
-Full suite:
-
 ```bash
 flutter analyze
 flutter test
 ```
 
-Focused emergency suites:
+## Project status and known limitations
 
-```bash
-flutter test test/emergency/location_and_message_test.dart test/emergency/recovery_persistence_test.dart test/emergency/emergency_coordinator_test.dart test/emergency/emergency_call_launcher_test.dart test/features/emergency_controller_test.dart test/features/system_test_flow_test.dart test/features/emergency_contacts_screen_test.dart
-```
+Core detection, the background service, the emergency flow and local storage are implemented. These parts are **built but not yet proven on a device**:
 
-Current local verification (2026-12-07): `flutter analyze` reports no issues and `flutter test` passes 145 tests. Android builds, instrumentation tests, and real-device behavior were not verified.
+- Real GPS behaviour and the permission flows across devices.
+- SMS and calls on a live SIM.
+- Background behaviour across Android 13–15 and OEM battery policies.
+- Model accuracy on real driving data. This is why the rules, not the model, raise the alert.
 
-## Security and Privacy
+Other limits:
 
-- No `SEND_SMS` permission and no automatic messaging.
-- No WhatsApp/Meta or other provider credentials or endpoints are present.
-- Public Supabase URL/anon key are supplied through git-ignored `env.json`; the service-role key is restricted to the server-side Edge Function.
-- Emergency logs avoid raw coordinates, phone numbers, and full message bodies in the reviewed emergency code.
-- Contacts are stored locally in Hive; no contacts or call-log permission is used.
-- The manifest declares `ACCESS_BACKGROUND_LOCATION` but the current runtime flow does not request it; this policy/consent mismatch remains to be resolved.
+- Android only. Other platforms run the UI without native crash monitoring.
+- A second model from the AI team (Random Forest) was delivered but is not wired into the app.
+- The first sign-in needs internet and a Supabase configuration.
+- `SEND_SMS` is a restricted permission on Google Play. Publishing there needs a Permissions Declaration or a different delivery path. Without the permission, nothing is sent automatically and the user must send each alert from the SMS composer.
+- Recipient consent is modeled in the contact data but is not collected or enforced in the UI.
+- The multi-channel coordinator under `lib/emergency/coordination/` is a tested skeleton and is not part of the live flow. WhatsApp is not implemented.
+- No delivery confirmation: `sentToCarrier` means the phone handed the message to the carrier.
 
-## Known Limitations
+## Team
 
-- No automatic SMS send and no carrier delivery confirmation.
-- No WhatsApp or other remote messaging provider.
-- No native crash-event replay/ACK or stable native incident ID; process death can lose a live event.
-- No boot recovery.
-- Dynamic channel coordination is a skeleton, not part of the live flow.
-- Recipient consent is modeled but not collected or enforced in the UI/send path.
-- Recovery can create queued alert records without a fresh confirmation gate.
-- No real-device verification for GPS, permissions, background/OEM behavior, SMS composer, dialer, or accessibility.
-- The in-memory countdown UI is not resumed as a live timer after process death; durable state is recovered on restart.
+| Member | Part |
+|---|---|
+| Eslam Atef (team leader) | AI & Machine Learning: dataset, features, training, evaluation, the `.tflite` model |
+| Menna Allah Kamal | Flutter UI & app structure |
+| Shimaa Khaled | Android native and sensors: foreground service, sensor pipeline, permissions |
+| Karim Mohamed | GPS & emergency system: location, contacts, the message, the response window |
+| Beshoy Ayad | Integration, storage and testing |
+
+Under the supervision of **Eng. Hany El Nemr**.
 
 ## Documentation
 
-- `IMPLEMENTATION_REPORT.md` — consolidated implementation and verification report.
-- `updata.txt` — chronological project/implementation log.
-- `docs/` — database, data-model, integration, testing, and Supabase guides.
-- `supabase/README.md` — backend setup.
+- [Defense presentation (PDF)](docs/presentation/ResQDrive-defense.pdf) · [PPTX](docs/presentation/ResQDrive-defense.pptx)
+- [`supabase/README.md`](supabase/README.md): backend setup
+- `docs/`: data model, integration, testing and Supabase guides
